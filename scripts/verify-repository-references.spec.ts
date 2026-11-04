@@ -8,6 +8,19 @@ import { findRepositoryReferences, scanRepositoryReferences, uniquePrefixMatch }
 
 const organizationUrl = `https://${['github.com', ['deepseek', 'harness'].join('-')].join('/')}`
 
+it('accepts typed uv artifact byte sizes while retaining numeric commit references in strings and other fields', () => {
+  const numeric = ['634', '4383'].join('')
+  const commits = new Set([numeric])
+  const artifact = `{ url = "https://packages.example/file.whl", hash = "sha256:unrelated", size = ${numeric} },`
+  expect(findRepositoryReferences('python/sdk/uv.lock', artifact, commits)).toEqual([])
+  expect(findRepositoryReferences('uv.lock', `sdist = ${artifact.slice(0, -1)}`, commits)).toEqual([])
+  expect(findRepositoryReferences('source.md', artifact, commits)).toHaveLength(1)
+  expect(findRepositoryReferences('uv.lock', artifact.replace('file.whl', `${numeric}/file.whl`), commits)).toHaveLength(1)
+  expect(findRepositoryReferences('uv.lock', artifact.replace('unrelated', numeric), commits)).toHaveLength(1)
+  expect(findRepositoryReferences('uv.lock', `{ revision = ${numeric} }`, commits)).toHaveLength(1)
+  expect(findRepositoryReferences('uv.lock', artifact.replace(numeric, `"${numeric}"`), commits)).toHaveLength(1)
+})
+
 function repository(test: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-repository-references-'))
   test.onTestFinished(() => {

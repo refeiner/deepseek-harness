@@ -5,6 +5,7 @@ import { lstatSync, readFileSync, readlinkSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { canonicalReferenceText } from './verify-public-repository-links.ts'
+import { parse as parseToml } from 'smol-toml'
 
 const root = resolve(import.meta.dirname, '..')
 const organization = ['deepseek', 'harness'].join('-')
@@ -31,12 +32,26 @@ function isMaintained(file: string): boolean {
   return !excludedPrefixes.some(prefix => file.startsWith(prefix))
 }
 
+function commitReferenceText(file: string, line: string): string {
+  if (file !== 'uv.lock' && !file.endsWith('/uv.lock')) return line
+  const artifact = /^\s*(?:sdist\s*=\s*)?(\{.*\}),?\s*$/.exec(line)?.[1]
+  if (artifact === undefined) return line
+  const table = parseToml(`artifact = ${artifact}`).artifact
+  if (typeof table !== 'object' || Array.isArray(table)
+    || !('size' in table) || typeof table.size !== 'number'
+    || !('url' in table) || typeof table.url !== 'string'
+    || !Object.keys(table).every(key => ['url', 'hash', 'size', 'upload-time'].includes(key))) return line
+  // Numeric artifact byte sizes are not references. All string metadata,
+  // including numeric-only revisions embedded in URLs, remains checked.
+  return Object.values(table).filter(value => typeof value === 'string').join('\n')
+}
+
 /**
  * Inspect a maintained source file against known commit identifiers.
  * @param file - Repository-relative path used in diagnostics and exclusions.
  * @param source - File text or a symlink's stored target.
  * @param commits - Lowercase, unambiguous full or abbreviated commit identifiers.
- * @returns One finding per line and reference kind; digests and other Git object types are accepted.
+ * @returns One finding per line and reference kind; digests, numeric artifact sizes, and other Git object types are accepted.
  */
 export function findRepositoryReferences(
   file: string,
@@ -49,7 +64,7 @@ export function findRepositoryReferences(
     if (organizationUrl.test(canonicalReferenceText(line).replace(kitRepositoryUrl, ''))) {
       references.push({ file, line: index + 1, kind: 'organization-url' })
     }
-    if ([...line.matchAll(commitCandidate)].some(match => commits.has(match[0].toLowerCase()))) {
+    if ([...commitReferenceText(file, line).matchAll(commitCandidate)].some(match => commits.has(match[0].toLowerCase()))) {
       references.push({ file, line: index + 1, kind: 'commit-hash' })
     }
   }
