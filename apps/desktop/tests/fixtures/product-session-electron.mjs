@@ -2,12 +2,15 @@
 import { app, BrowserWindow, protocol, session } from 'electron'
 import { join } from 'node:path'
 import { ProductSession } from '../../lib/types/product-session.js'
-import { authenticateWebHost, forwardWebRequest } from '../../lib/types/web-document.js'
+import { forwardWebRequest } from '../../lib/types/web-document.js'
 protocol.registerSchemesAsPrivileged([{ scheme: 'dsh-app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 app.setPath('userData', process.env.RE_VASH_TEST_USER_DATA)
 void app.whenReady().then(async () => {
 const host = process.env.RE_VASH_TEST_HOST
-const cookie = await authenticateWebHost(host)
+const response = await fetch(host, { redirect: 'manual' })
+const cookie = response.headers.getSetCookie().find(value => value.startsWith('dsh-auth-'))?.split(';', 1)[0]
+await response.body?.cancel()
+if (response.status !== 303 || !cookie) throw new Error('Test Host did not issue its browser credential')
 const product = new ProductSession(join(app.getPath('userData'), 're-vash-session.json'), process.env.RE_VASH_TEST_PLATFORM)
 await product.load()
 protocol.handle('dsh-app', async request => {

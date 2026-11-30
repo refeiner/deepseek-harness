@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checkCounts, checkDuration, ciSummary, flagOf, needsAttention, numberOf, toneOf,
+  checkCounts, checkDuration, ciSummary, flagOf, mergeBlockers, needsAttention, numberOf, toneOf,
 } from '../src/client/status.ts'
 import { check, entry, ref, snapshot, unserved } from './client-fixtures.client.ts'
 
@@ -27,8 +27,8 @@ describe('toneOf', () => {
 })
 
 describe('checkCounts', () => {
-  it('groups neutral, skipped, and cancelled checks as other', () => {
-    expect(checkCounts([])).toEqual({ failed: 0, running: 0, passed: 0, other: 0 })
+  it('counts cancellations separately from neutral and skipped checks', () => {
+    expect(checkCounts([])).toEqual({ failed: 0, running: 0, passed: 0, cancelled: 0, other: 0 })
     expect(checkCounts([
       check('lint', { state: 'failure' }),
       check('test', { state: 'pending' }),
@@ -37,7 +37,7 @@ describe('checkCounts', () => {
       check('e2e', { state: 'skipped' }),
       check('perf', { state: 'cancelled' }),
       check('types', { state: 'failure' }),
-    ])).toEqual({ failed: 2, running: 1, passed: 1, other: 3 })
+    ])).toEqual({ failed: 2, running: 1, passed: 1, cancelled: 1, other: 2 })
   })
 })
 
@@ -48,6 +48,13 @@ describe('ciSummary', () => {
     ['passed checks', 'success', { kind: 'passed' }],
   ] as const)('reports %s from the rollup alone', (_label, checksRollup, summary) => {
     expect(ciSummary(snapshot(1, { checksRollup, checks: [check('lint', { state: 'failure' })] }))).toEqual(summary)
+  })
+
+  it('names cancellations when no listed check failed, and gives failures precedence', () => {
+    const cancelled = check('build', { state: 'cancelled' })
+    expect(ciSummary(snapshot(1, { checksRollup: 'failure', checks: [cancelled] }))).toEqual({ kind: 'cancelled', count: 1 })
+    expect(ciSummary(snapshot(1, { checksRollup: 'failure', checks: [cancelled, check('lint', { state: 'failure' })] })))
+      .toEqual({ kind: 'failed', count: 1 })
   })
 
   it('counts the listed failures of a failed rollup, which can be none when the list is truncated', () => {
@@ -138,5 +145,18 @@ describe('checkDuration', () => {
     ['a completion before the start', { completedAt: '2026-10-09T09:59:59Z' }],
   ])('measures nothing for %s', (_label, overrides) => {
     expect(checkDuration(check('test', overrides))).toBeUndefined()
+  })
+})
+
+describe('mergeBlockers', () => {
+  it('names each reason the snapshot shows, the conflict first', () => {
+    const blocked = snapshot(7, { mergeability: 'conflicting', reviewDecision: 'changes-requested', checksRollup: 'failure' })
+    expect(mergeBlockers(blocked)).toEqual(['change.blocked.conflict', 'change.blocked.changesRequested', 'change.blocked.checksFailed'])
+    expect(mergeBlockers(snapshot(7, { reviewDecision: 'review-required', checksRollup: 'pending' })))
+      .toEqual(['change.blocked.reviewRequired', 'change.blocked.checksPending'])
+  })
+
+  it('names the general reason when the snapshot shows none, as for a user without the right to merge', () => {
+    expect(mergeBlockers(snapshot(7, { mergeability: 'mergeable', reviewDecision: 'approved', checksRollup: 'success' }))).toEqual(['change.blocked.other'])
   })
 })
