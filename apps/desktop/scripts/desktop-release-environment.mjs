@@ -69,6 +69,17 @@ export function resolveDesktopAppId(env) {
 }
 
 /**
+ * Resolve the application and artifact names used by the builder and its checks.
+ * @param {NodeJS.ProcessEnv} env - Packaging environment.
+ * @returns {{ name: string, artifactPrefix: string }} Names for this build profile.
+ */
+export function resolveDesktopPackageBrand(env) {
+  return env.DSH_CLIENT_BUILD_PROFILE === 're-vash'
+    ? { name: '空烬', artifactPrefix: 're-vash' }
+    : { name: 'DeepSeek Harness', artifactPrefix: 'deepseek-harness' }
+}
+
+/**
  * Resolve and validate the public identity expected on a macOS release.
  * @param {NodeJS.ProcessEnv} env - Packaging environment.
  * @returns {{ signingIdentity: string, teamId: string }} Expected certificate qualifier and Team ID.

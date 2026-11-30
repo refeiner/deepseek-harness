@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import {
   resolveDesktopAppId,
+  resolveDesktopPackageBrand,
   resolveMacOSNotarizationEnvironment,
   resolveMacOSSigningEnvironment,
 } from './desktop-release-environment.mjs'
@@ -54,6 +55,7 @@ export function createElectronBuilderConfig(
   preparedRuntime = undefined,
 ) {
   const appId = resolveDesktopAppId(env)
+  const brand = resolveDesktopPackageBrand(env)
   const product = env.DSH_CLIENT_BUILD_PROFILE === 're-vash'
   const productAssets = env.RE_VASH_BRAND_ASSETS
   if (product && !productAssets) throw new Error('desktop package: RE_VASH_BRAND_ASSETS is required for RE-VASH')
@@ -115,7 +117,7 @@ export function createElectronBuilderConfig(
   const packaged = resolveDesktopBuildCommit(env)
   return {
     appId,
-    protocols: [{ name: product ? '空烬' : 'DeepSeek Harness', schemes: ['dsh'] }],
+    protocols: [{ name: brand.name, schemes: ['dsh'] }],
     extraMetadata: {
       dshDesktopAppId: appId,
       ...(product ? { name: 're-vash', reVashProduct: 're-vash' } : {}),
@@ -124,11 +126,11 @@ export function createElectronBuilderConfig(
       ...buildVersion === productVersion ? {} : { version: buildVersion },
       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
     },
-    productName: product ? '空烬' : 'DeepSeek Harness',
+    productName: brand.name,
     // The default copyright uses author.name; this line names the product instead.
     copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
     // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
-    artifactName: `${product ? 're-vash' : 'deepseek-harness'}-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
+    artifactName: `${brand.artifactPrefix}-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
     directories: { output: output.directory },
     asar: true,
     electronDist: buildPaths.electron,
@@ -181,7 +183,7 @@ export function createElectronBuilderConfig(
       // macOS matches the application locale against this bundle, not Electron Framework resources.
       extendInfo: {
         CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
-        NSMicrophoneUsageDescription: `${product ? '空烬' : 'DeepSeek Harness'} uses your microphone to transcribe speech into message drafts.`,
+        NSMicrophoneUsageDescription: `${brand.name} uses your microphone to transcribe speech into message drafts.`,
       },
       // Ad-hoc signing keeps the modified Electron executable runnable without a Developer ID.
       identity: unsigned ? '-' : macOSSigning?.signingIdentity,
