@@ -17,6 +17,7 @@ const pnpmEntry = join(dirname(require.resolve('pnpm')), 'bin/pnpm.cjs')
 const tsxHook = pathToFileURL(require.resolve('tsx/esm')).href
 const roots: string[] = []
 const metadata = { DSH_CLIENT_COMMIT_HASH: 'abcdef0', DSH_CLIENT_VERSION: '1.2.3' }
+const productBuild = { DSH_CLIENT_BUILD_PROFILE: 're-vash', DSH_CLIENT_TITLE: '空烬' }
 const testTimeout = Math.max(120_000, coverageTestTimeoutOptions(process.env[COVERAGE_TEST_TIMEOUT_ENV]).testTimeout ?? 0)
 const activeRuns = new Map<AbortController, ReturnType<typeof runGate>>()
 
@@ -40,7 +41,7 @@ function fixture(profile: 'local' | 'official' = 'local'): string {
   return root
 }
 
-async function pack(root: string, release = false, extra: string[] = []) {
+async function pack(root: string, release = false, extra: string[] = [], environment: NodeJS.ProcessEnv = {}) {
   const script = release
     ? resolve(import.meta.dirname, '../../../scripts/release/pack.ts')
     : resolve(import.meta.dirname, '../scripts/pack-local-packages.ts')
@@ -52,7 +53,7 @@ async function pack(root: string, release = false, extra: string[] = []) {
       command: process.execPath,
       args: [pnpmEntry, '--dir', root, 'exec', process.execPath, '--import', tsxHook, script,
         ...(release ? ['--family', 'dsh'] : []), '--out', 'packed', '--concurrency', '2', ...extra],
-      env: { npm_execpath: pnpmEntry, DSH_CLIENT_COMMIT_HASH: metadata.DSH_CLIENT_COMMIT_HASH },
+      env: { npm_execpath: pnpmEntry, DSH_CLIENT_COMMIT_HASH: metadata.DSH_CLIENT_COMMIT_HASH, ...environment },
     }, controller.signal)
     activeRuns.set(controller, pending)
     const result = await pending
@@ -80,6 +81,19 @@ it('packs local client artifacts without a release publication record', async ()
   expect(packedIdentity(join(root, 'packed/deepseek-ai-dsh-probe-1.2.3.tgz')))
     .toEqual({ name: '@deepseek-ai/dsh-probe', version: '1.2.3' })
   expect(existsSync(join(root, 'packed', PUBLISH_ORDER_FILE))).toBe(false)
+}, testTimeout)
+
+it('checks the repository brand and artifact digest when packing an unsigned product', async () => {
+  const root = fixture()
+  writeClientBuildRecord(root, { ...metadata, ...productBuild })
+  const args = ['--client-profile', 'repository']
+  const packed = await pack(root, false, args, productBuild)
+  expect(packed.code, packed.output).toBe(0)
+  expect(existsSync(join(root, 'packed', PUBLISH_ORDER_FILE))).toBe(false)
+
+  const mismatched = await pack(root, false, args, { ...productBuild, DSH_CLIENT_TITLE: 'Changed product' })
+  expect(mismatched.code).not.toBe(0)
+  expect(mismatched.output).toContain('DSH_CLIENT_TITLE')
 }, testTimeout)
 
 it.each(['official', 'stale', 'missing'] as const)('rejects %s client artifacts before replacing local packages', async (kind) => {

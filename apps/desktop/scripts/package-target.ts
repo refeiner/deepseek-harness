@@ -494,7 +494,7 @@ export async function packageTarget(
         ? ['exec', 'tsx', 'apps/desktop/scripts/pack-local-packages.ts']
         : ['run', 'release:pack', '--family', 'dsh']),
       '--out', buildPaths.packedDsh,
-      ...(!invocation.unsigned && environment.DSH_CLIENT_BUILD_PROFILE === 're-vash' ? ['--client-profile', 'repository'] : []),
+      ...(environment.DSH_CLIENT_BUILD_PROFILE === 're-vash' ? ['--client-profile', 'repository'] : []),
       ...packArguments,
     ], buildEnv, REPOSITORY_ROOT)
     await executePreparation([
