@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { build, type Rolldown, type TsdownBundle, type UserConfig } from 'tsdown'
 import type { DshClientModuleManifest } from '@deepseek-ai/dsh-package-manifest'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -198,10 +198,11 @@ async function loadImport(plugin: BundlePlugin, context: PluginContext, source: 
 }
 
 describe('client bundle CSS Modules', () => {
-  it('registers the source stylesheet as a watch dependency', async () => {
+  it('watches the physical source and hashes the repository-relative stylesheet path', async () => {
     const root = await assetPackage({})
     const stylesheet = join(root, 'Fixture.module.css')
-    await writeFile(stylesheet, '.root { color: red; }\n')
+    const source = Buffer.from('.root { color: red; }\n')
+    await writeFile(stylesheet, source)
     const context = recordingContext()
 
     const output = await loadImport(browserPlugins(root)('dsh-css-modules-inline'), context, './Fixture.module.css', join(root, 'index.ts'))
@@ -215,7 +216,12 @@ describe('client bundle CSS Modules', () => {
     })
     const classMap = manifest.factory(require)
     expect(Object.keys(classMap)).toEqual(['root'])
-    expect(classMap['root']).toMatch(/_root$/u)
+    const expected = transform({
+      filename: relative(join(import.meta.dirname, '..'), stylesheet),
+      code: source,
+      cssModules: { pattern: '[hash]_[local]' },
+    }).exports
+    expect(classMap['root']).toBe(expected?.['root']?.name)
     expect(stylesheetText(output, reference => reference)).toContain(`.${cssIdentifier(String(classMap['root']))}{color:red}`)
   })
 })
