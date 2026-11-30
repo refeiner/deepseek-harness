@@ -49,6 +49,9 @@ export type MacOSNotarizationEnvironment =
  */
 export function resolveDesktopAppId(env: NodeJS.ProcessEnv): string
 
+/** Resolve the application and artifact names used by the builder and its checks. */
+export function resolveDesktopPackageBrand(env: NodeJS.ProcessEnv): { name: string; artifactPrefix: string }
+
 /**
  * Resolve the npm registry used to materialize the bundled runtime and its external dependencies.
  * @param env - Packaging environment.
