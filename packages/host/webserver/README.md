@@ -82,7 +82,7 @@ A listen failure (for example EADDRINUSE) rejects plugin initialization with the
 
 -----
 
-An application entry may authorize its source, then request a browser carrier Cookie through `webserver/bootstrap-browser`. The Token provider owns signing and the redirect. The entry owner retains user authorization.
+An application entry may authorize its source, then request a browser carrier Cookie through `webserver/bootstrap-browser`. Await the result before sending a fallback response. Token owns the response even when the login ledger refuses issuance. The entry owner retains user authorization.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation

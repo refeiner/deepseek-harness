@@ -82,7 +82,7 @@ index 启动输入分两层，按页面所代表的 Peer 计算。`collectIndexI
 
 -----
 
-应用入口可先校验请求来源，再通过 `webserver/bootstrap-browser` 请求浏览器载体 Cookie。Token 提供方负责签名和重定向，入口所属应用继续校验用户身份。
+应用入口可先校验请求来源，再通过 `webserver/bootstrap-browser` 请求浏览器载体 Cookie。入口须等待结果再决定是否发送备用响应。即使登录台账拒绝签发，Token 提供方也负责响应。应用继续校验用户身份。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现

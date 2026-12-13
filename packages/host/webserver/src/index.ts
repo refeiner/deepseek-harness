@@ -74,7 +74,7 @@ declare module '@deepseek-ai/cordis' {
      * @returns true when the provider completed the response.
      * @mode bail
      */
-    'webserver/bootstrap-browser'(request: IncomingMessage, response: ServerResponse, location: string): true | undefined
+    'webserver/bootstrap-browser'(request: IncomingMessage, response: ServerResponse, location: string): Promise<true | undefined> | undefined
     /**
      * Handle an admitted upgrade before its registered protocol handler.
      * @param request - original upgrade request.
@@ -556,8 +556,8 @@ export class WebServer extends Service {
    * @param location - application-relative continuation after the Cookie is issued.
    * @returns true when a provider completed the response.
    */
-  bootstrapBrowser(request: IncomingMessage, response: ServerResponse, location: string): boolean {
-    return this.ctx.bail(this, 'webserver/bootstrap-browser', request, response, location) === true
+  async bootstrapBrowser(request: IncomingMessage, response: ServerResponse, location: string): Promise<boolean> {
+    return await this.ctx.bail(this, 'webserver/bootstrap-browser', request, response, location) === true
   }
 
   /**
