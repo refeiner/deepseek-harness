@@ -9,20 +9,24 @@ export interface Columns { sidebar: number; center: number; rightbar: number }
 
 /** Center width protected while the normal right column is open. */
 export const CENTER_MIN = 400
+// Public build opt-in. Native builds keep their existing geometry and drag range.
+const compact = process.env.DSH_CLIENT_COMPACT_SIDEBAR === '1'
+// The drawer needs room for its navigation labels even with the narrow desktop preference.
+export const SIDEBAR_DRAWER_MIN = compact ? 232 : 0
 /** Sidebar drag clamp floor. */
-export const SIDEBAR_MIN = 264
+export const SIDEBAR_MIN = compact ? 160 : 264
 /** Sidebar drag clamp ceiling. */
 export const SIDEBAR_MAX = 420
 /** Sidebar width before any user drag. */
-export const SIDEBAR_DEFAULT = 280
+export const SIDEBAR_DEFAULT = compact ? 194 : 280
 /** Closed-sidebar rail: a 24px icon column between 16px horizontal paddings. */
 export const SIDEBAR_COLLAPSED = 56
 /** Frame width below which the sidebar overlays the main content without a rail. */
-export const SIDEBAR_DRAWER_BREAKPOINT = 768
+export const SIDEBAR_DRAWER_BREAKPOINT = compact ? 1001 : 768
 /** Viewport width below which the sidebar auto-collapses to the rail (deepsuite
  * LG breakpoint); a manual toggle below it re-expands over the squeezed center
  * (stores.ts narrowExpanded). */
-export const SIDEBAR_AUTO_COLLAPSE = 1024
+export const SIDEBAR_AUTO_COLLAPSE = compact ? 1001 : 1024
 /** Right column drag clamp floor. */
 export const RIGHTBAR_MIN = 300
 /** Maximum normal right panel width as a fraction of the frame. */
@@ -55,7 +59,9 @@ export function clampWidth(px: number, min: number, max: number): number {
 export function computeColumns(
   viewport: number, sidebar: number, rightbar: number, collapsedWidth = SIDEBAR_COLLAPSED, centeredSidebar = false,
 ): Columns {
-  const s = sidebar === 0 ? collapsedWidth : centeredSidebar ? viewport / 2 : clampWidth(sidebar, SIDEBAR_MIN, SIDEBAR_MAX)
+  // Only the default yields space. Keep the stored preference across viewport changes.
+  const preferred = compact && sidebar === SIDEBAR_DEFAULT && viewport <= 1150 ? SIDEBAR_MIN : sidebar
+  const s = sidebar === 0 ? collapsedWidth : centeredSidebar ? viewport / 2 : clampWidth(preferred, SIDEBAR_MIN, SIDEBAR_MAX)
   const available = viewport - s - CENTER_MIN
   const r = rightbar === 0 || available < RIGHTBAR_MIN
     ? 0

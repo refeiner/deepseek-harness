@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { clampWidth, computeColumns } from '../src/client/columns.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { clampWidth, computeColumns, SIDEBAR_DRAWER_MIN } from '../src/client/columns.ts'
 
 describe('clampWidth', () => {
   it('clamps into the range and rounds', () => {
@@ -55,4 +55,23 @@ describe('computeColumns', () => {
     expect(computeColumns(755, 0, 0).rightbar).toBe(0)
     expect(computeColumns(1920, 0, 0).rightbar).toBe(0)
   })
+})
+
+it('opts into compact defaults without squeezing a dragged width or changing the center budget', async () => {
+  expect(SIDEBAR_DRAWER_MIN).toBe(0)
+  vi.stubEnv('DSH_CLIENT_COMPACT_SIDEBAR', '1')
+  vi.resetModules()
+  try {
+    const layout = await import('../src/client/columns.ts')
+    expect(layout.SIDEBAR_DRAWER_MIN).toBe(232)
+    expect(layout.SIDEBAR_DRAWER_BREAKPOINT).toBe(1001)
+    expect(layout.SIDEBAR_AUTO_COLLAPSE).toBe(1001)
+    expect(layout.computeColumns(1151, layout.SIDEBAR_DEFAULT, 0).sidebar).toBe(194)
+    expect(layout.computeColumns(1024, layout.SIDEBAR_DEFAULT, 0).sidebar).toBe(160)
+    expect(layout.computeColumns(1024, 240, 500)).toEqual({ sidebar: 240, center: 400, rightbar: 384 })
+    expect(layout.computeColumns(834, 0, 0, 0).center).toBe(834)
+  } finally {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  }
 })
