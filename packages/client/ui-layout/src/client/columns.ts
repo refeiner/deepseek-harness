@@ -11,7 +11,7 @@ export interface Columns { sidebar: number; center: number; rightbar: number }
 export const CENTER_MIN = 400
 // Public build opt-in. Native builds keep their existing geometry and drag range.
 const compact = process.env.DSH_CLIENT_COMPACT_SIDEBAR === '1'
-// The drawer needs room for its navigation labels even with the narrow desktop preference.
+/** Drawer width floor for navigation labels when the compact sidebar is enabled. */
 export const SIDEBAR_DRAWER_MIN = compact ? 232 : 0
 /** Sidebar drag clamp floor. */
 export const SIDEBAR_MIN = compact ? 160 : 264
