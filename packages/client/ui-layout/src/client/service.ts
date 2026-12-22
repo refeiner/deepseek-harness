@@ -24,6 +24,12 @@ export interface PanelInfo {
 /** The layout store's bound action set (framework-baked, draft params peeled). */
 export type PanelActions = BoundActions<ReturnType<typeof createLayoutStore>>
 
+/**
+ * Decides whether the active panel may be left; resolving false keeps it.
+ * Rejection also keeps the panel and is reported as an uncaught error.
+ */
+export type PanelLeaveGuard = () => Promise<boolean>
+
 /** Panel navigation and geometry actions exposed through ctx.layout. */
 export interface ILayout {
   /** Selected central panel from the same root store used by `usePanelInfo`. */
@@ -34,6 +40,16 @@ export interface ILayout {
    * @throws if the selected main key is not registered; preserves the current selection.
    */
   selectPanel(panelId: MainPanelId | null): void
+  /**
+   * Ask a main panel's owner before another panel or the Conversation replaces it.
+   * Panels without a guard switch immediately as before. While a guarded switch is
+   * pending, later selections only replace its target.
+   * @param panelId - the guarded main key.
+   * @param guard - resolves true to leave the panel.
+   * @returns a disposer that removes this guard.
+   * @throws if the panel already has a guard.
+   */
+  guardPanel(panelId: MainPanelId, guard: PanelLeaveGuard): () => void
   /**
    * Start an asynchronous navigation, superseding any earlier pending navigation.
    * @returns a signal aborted by the next navigation or layout disposal; check it before committing UI state.
@@ -56,6 +72,8 @@ export interface ILayout {
 /** Cross-plugin panel-action face (ctx.layout). */
 export class LayoutController implements ILayout {
   private navigation = new AbortController()
+  private readonly guards = new Map<MainPanelId, PanelLeaveGuard>()
+  private pendingLeave: { target: MainPanelId | null } | undefined
 
   /**
    * @param panels - actions of the instance shared with the root entry.
@@ -73,8 +91,39 @@ export class LayoutController implements ILayout {
     if (panelId !== null && !this.hasMainPanel(panelId)) {
       throw new Error(`layout.selectPanel: main panel "${panelId}" is not registered`)
     }
-    this.navigation.abort()
-    this.panels.selectPanel(panelId)
+    if (this.pendingLeave) {
+      this.pendingLeave.target = panelId
+      return
+    }
+    const active = this.panelInfo.getSnapshot().activePanelId
+    const guard = active === null || active === panelId ? undefined : this.guards.get(active)
+    if (!guard) {
+      this.navigation.abort()
+      this.panels.selectPanel(panelId)
+      return
+    }
+    const pending = { target: panelId }
+    this.pendingLeave = pending
+    void guard().catch((error: unknown) => {
+      globalThis.reportError(error)
+      return false
+    }).then((leave) => {
+      this.pendingLeave = undefined
+      // The guard may outlive a disposal or a selection made by the store's own owner.
+      if (!leave || this.panelInfo.getSnapshot().activePanelId !== active) return
+      if (pending.target !== null && !this.hasMainPanel(pending.target)) return
+      this.navigation.abort()
+      this.panels.selectPanel(pending.target)
+    })
+  }
+
+  /** Register the active panel owner's leave check. */
+  guardPanel(panelId: MainPanelId, guard: PanelLeaveGuard): () => void {
+    if (this.guards.has(panelId)) throw new Error(`layout.guardPanel: main panel "${panelId}" already has a guard`)
+    this.guards.set(panelId, guard)
+    return () => {
+      if (this.guards.get(panelId) === guard) this.guards.delete(panelId)
+    }
   }
 
   /** @returns the new pending navigation's cancellation signal. */

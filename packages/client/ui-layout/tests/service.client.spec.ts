@@ -16,6 +16,8 @@ function fakePanels(): PanelActions {
   }
 }
 
+const settle = () => new Promise(resolve => setTimeout(resolve))
+
 describe('LayoutController', () => {
   it('forwards right column transitions to the constructor-supplied actions', () => {
     const panels = fakePanels()
@@ -101,5 +103,56 @@ describe('LayoutController', () => {
     service.dispose()
     expect(pending.aborted).toBe(true)
     service.dispose()
+  })
+
+  it('asks the active panel guard before leaving and keeps unguarded panels immediate', async () => {
+    const panels = fakePanels()
+    const info = createSnapshotStore<{ activePanelId: MainPanelId | null }>({ activePanelId: null })
+    vi.mocked(panels.selectPanel).mockImplementation((activePanelId) => { info.set({ activePanelId }) })
+    const service = new LayoutController(panels, () => true, info)
+    const guarded = 'guarded' as MainPanelId
+    const other = 'other' as MainPanelId
+    let answer!: (leave: boolean) => void
+    const guard = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve }))
+    const dispose = service.guardPanel(guarded, guard)
+    expect(() => service.guardPanel(guarded, guard)).toThrow()
+
+    service.selectPanel(guarded)
+    expect(info.getSnapshot().activePanelId).toBe(guarded)
+    service.selectPanel(guarded)
+    expect(guard).not.toHaveBeenCalled()
+
+    service.selectPanel(other)
+    service.selectPanel(null)
+    expect(guard).toHaveBeenCalledTimes(1)
+    answer(false)
+    await settle()
+    expect(info.getSnapshot().activePanelId).toBe(guarded)
+    service.selectPanel(other)
+    expect(guard).toHaveBeenCalledTimes(2)
+    answer(true)
+    await settle()
+    expect(info.getSnapshot().activePanelId).toBe(other)
+
+    service.selectPanel(guarded)
+    dispose()
+    service.selectPanel(null)
+    expect(info.getSnapshot().activePanelId).toBeNull()
+    expect(guard).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the panel and reports a failing guard', async () => {
+    const panels = fakePanels()
+    const info = createSnapshotStore<{ activePanelId: MainPanelId | null }>({ activePanelId: 'guarded' as MainPanelId })
+    const service = new LayoutController(panels, () => true, info)
+    const failure = new Error('guard failed')
+    const reported = vi.fn()
+    vi.stubGlobal('reportError', reported)
+    service.guardPanel('guarded' as MainPanelId, () => Promise.reject(failure))
+    service.selectPanel(null)
+    await settle()
+    expect(reported).toHaveBeenCalledWith(failure)
+    expect(panels.selectPanel).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })
