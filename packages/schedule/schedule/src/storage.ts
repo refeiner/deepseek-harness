@@ -30,6 +30,7 @@ const messageIdSchema = z.string().min(1).refine(value => value.trim() === value
 const sessionIdSchema = z.string().min(1).transform(brandString<SessionId>)
 
 const deliveryReceiptSchema = z.object({
+  trigger: z.enum(['timed', 'manual', 'source']).exactOptional(),
   scheduledAt: instantSchema,
   deliveredAt: instantSchema,
   messageId: messageIdSchema,

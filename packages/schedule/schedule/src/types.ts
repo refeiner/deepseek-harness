@@ -395,6 +395,8 @@ export type ScheduleTargetRequest =
 
 /** Durable Session inbox delivery acknowledgment, not model execution completion. */
 export interface ScheduleDeliveryReceipt {
+  /** Source of this delivery. Older persisted receipts may not identify it. */
+  readonly trigger?: 'timed' | 'manual' | 'source'
   /**
    * Canonical UTC occurrence target for timed delivery, or the time sampled after target resolution and before
    * enqueue for manual and source delivery; those deliveries do not change the task's scheduled occurrence.

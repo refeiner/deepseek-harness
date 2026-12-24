@@ -200,6 +200,7 @@ export class ScheduleRuntime {
       const committed = new Set<ScheduleId>()
       try {
         const delivered = this.delivered(task, {
+          trigger: source === undefined ? 'manual' : 'source',
           scheduledAt: occurrenceAt, deliveredAt: sent.deliveredAt, messageId: sent.messageId, targetSessionId: target.sessionId,
         })
         await this.commit(delivered)
@@ -298,6 +299,7 @@ export class ScheduleRuntime {
       try {
         for (const { task, occurrence } of deliveries) {
           await this.commit(this.advanced(task, occurrence, {
+            trigger: 'timed',
             scheduledAt: occurrence.occurrenceAt, deliveredAt: sent.deliveredAt, messageId: sent.messageId,
             targetSessionId: target.sessionId,
           }))

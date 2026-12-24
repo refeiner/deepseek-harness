@@ -507,11 +507,11 @@ describe('Schedule activation and shutdown', () => {
     expect(remaining[0]).toMatchObject({ kind: 'every', scheduledAt: '2026-09-16T00:10:00.000Z' })
     expect(await test.service.catalog()).toEqual(expect.arrayContaining([
       expect.objectContaining({ ...pending, target: { kind: 'session', sessionId }, status: 'ended', lastDelivery: {
-        scheduledAt: pending.scheduledAt, deliveredAt: '2026-09-16T00:00:01.000Z',
+        trigger: 'timed', scheduledAt: pending.scheduledAt, deliveredAt: '2026-09-16T00:00:01.000Z',
         messageId: followup.mock.calls[0]![0].id, targetSessionId: sessionId,
       } }),
       expect.objectContaining({ ...remaining[0], status: 'active', lastDelivery: {
-        scheduledAt: '2026-09-16T00:05:00.000Z', deliveredAt: '2026-09-16T00:05:00.000Z',
+        trigger: 'timed', scheduledAt: '2026-09-16T00:05:00.000Z', deliveredAt: '2026-09-16T00:05:00.000Z',
         messageId: followup.mock.calls[1]![0].id, targetSessionId: sessionId,
       } }),
     ]))

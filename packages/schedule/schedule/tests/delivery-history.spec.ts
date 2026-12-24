@@ -24,6 +24,25 @@ const sessionId = brandString<SessionId>('history-owner')
 const id = brandString<ScheduleId>('history-task')
 const rule = createAfterScheduleRecord(id, 'Current task prompt', 1, Date.parse('2026-09-16T00:00:00.000Z'), 'Current task prompt')
 const metadata = { earlierRecordsPruned: false, retention: { days: 30, records: 200 } }
+
+it('distinguishes timer deliveries from manual execution and source input in persisted history', async () => {
+  const test = await setup()
+  const agent = await agentFor(test.ctx, sessionId)
+  test.resolve.mockResolvedValue({ agent })
+  const create = (title: string) => test.service.create({
+    title, prompt: title, timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId },
+  }, sessionId)
+  const timer = await create('Due')
+  const manual = await create('Manual')
+  const source = await create('Source')
+  await test.service.run({ id: manual.id })
+  await test.service.submit(source.id, { text: 'Observation' })
+  expect(await test.service.history({ id: manual.id, limit: 1 })).toMatchObject({ records: [{ trigger: 'manual' }] })
+  expect(await test.service.history({ id: source.id, limit: 1 })).toMatchObject({ records: [{ trigger: 'source' }] })
+  expect(await test.service.history({ id: timer.id, limit: 1 })).toMatchObject({ records: [] })
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(await test.service.history({ id: timer.id, limit: 1 })).toMatchObject({ records: [{ trigger: 'timed' }] })
+})
 function receipt(index: number): ScheduleDeliveryRecord {
   return {
     messageId: brandString<MessageId>(`message-${index}`), prompt: `Sent prompt ${index}`, targetSessionId: sessionId,
@@ -129,7 +148,7 @@ it.each(['every', 'daily'] as const)('retains real %s receipts and immutable pro
   first.resolve.mockResolvedValue({ agent })
   const record = await first.service.create({ prompt: 'Original prompt', title: 'Original prompt', timing: kind === 'every' ? { kind: 'every', every_seconds: 300 } : { kind: 'daily', daily: { time: '00:05:00', time_zone: 'UTC' } }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
   await vi.advanceTimersByTimeAsync(300_000)
-  const firstReceipt = { targetSessionId: sessionId,
+  const firstReceipt = { targetSessionId: sessionId, trigger: 'timed',
     scheduledAt: '2026-09-16T00:05:00.000Z', deliveredAt: '2026-09-16T00:05:00.000Z',
     messageId: followup.mock.calls[0]![0].id, prompt: 'Original prompt',
   }
@@ -151,7 +170,7 @@ it.each(['every', 'daily'] as const)('retains real %s receipts and immutable pro
   if (restartedAgent === undefined) throw new Error('Expected restored Agent')
   const deliveries = vi.mocked(restartedAgent.followup)
   expect(deliveries).toHaveBeenCalledTimes(1)
-  const secondReceipt = { targetSessionId: sessionId,
+  const secondReceipt = { targetSessionId: sessionId, trigger: 'timed',
     scheduledAt: '2026-09-19T00:05:00.000Z', deliveredAt: '2026-09-19T00:06:00.000Z',
     messageId: deliveries.mock.calls[0]![0].id, prompt: 'Next prompt',
   }

@@ -53,7 +53,7 @@ function task(rule: ScheduleRecord): ScheduleTask {
 type Delivery = Pick<ScheduleDeliveryReceipt, 'scheduledAt' | 'deliveredAt' | 'messageId'>
 /** Stored task after deliveries to the original Session; its history keeps each delivery with the rule's prompt. */
 function delivered(rule: ScheduleRecord, status: ScheduleTask['status'], deliveries: readonly Delivery[]): ScheduleTask {
-  const receipts = deliveries.map(delivery => ({ ...delivery, targetSessionId: ORIGINAL }))
+  const receipts = deliveries.map(delivery => ({ ...delivery, targetSessionId: ORIGINAL, trigger: 'timed' as const }))
   const last = receipts.at(-1)!
   return boundTask(ORIGINAL, rule, {
     status, updatedAt: last.deliveredAt, lastDelivery: last,
@@ -139,8 +139,8 @@ it('appends after stored history in arrival order and keeps the change time mono
   test.flush.mockImplementationOnce(async () => { vi.setSystemTime(new Date('2026-09-15T23:57:00.000Z')) })
   test.runtime.requestDrive()
   await vi.advanceTimersByTimeAsync(0)
-  const receipt = {
-    scheduledAt: '2026-09-16T00:00:00.000Z', deliveredAt: '2026-09-15T23:57:00.000Z',
+  const receipt: ScheduleDeliveryReceipt = {
+    trigger: 'timed', scheduledAt: '2026-09-16T00:00:00.000Z', deliveredAt: '2026-09-15T23:57:00.000Z',
     messageId: test.followup.mock.calls[0]![0].id, targetSessionId: ORIGINAL,
   }
   expect(tasks[0]).toEqual(boundTask(ORIGINAL, { ...record, scheduledAt: '2026-09-16T00:05:00.000Z' }, {
@@ -221,7 +221,7 @@ describe('Host Schedule timer', () => {
     await vi.advanceTimersByTimeAsync(300_000)
     expect(test.followup).toHaveBeenCalledTimes(2)
     expect(tasks[0]?.lastDelivery).toEqual({
-      scheduledAt: '2026-09-16T00:05:00.000Z', deliveredAt: '2026-09-16T00:05:00.000Z',
+      trigger: 'timed', scheduledAt: '2026-09-16T00:05:00.000Z', deliveredAt: '2026-09-16T00:05:00.000Z',
       messageId: test.followup.mock.calls[1]![0].id, targetSessionId: ORIGINAL,
     })
   })
@@ -424,15 +424,15 @@ describe('Schedule dispatch failures and concurrent changes', () => {
     const otherMessage = test.followup.mock.calls[1]![0]
     expect(records.slice(0, 3).map(item => item.lastDelivery)).toEqual([
       {
-        scheduledAt: '2026-09-16T00:00:00.000Z', deliveredAt: '2026-09-16T00:00:00.000Z',
+        trigger: 'timed', scheduledAt: '2026-09-16T00:00:00.000Z', deliveredAt: '2026-09-16T00:00:00.000Z',
         messageId: firstMessage!.id, targetSessionId: ORIGINAL,
       },
       {
-        scheduledAt: '2026-09-15T23:59:00.000Z', deliveredAt: '2026-09-16T00:00:00.000Z',
+        trigger: 'timed', scheduledAt: '2026-09-15T23:59:00.000Z', deliveredAt: '2026-09-16T00:00:00.000Z',
         messageId: firstMessage!.id, targetSessionId: ORIGINAL,
       },
       {
-        scheduledAt: '2026-09-16T00:00:00.000Z', deliveredAt: '2026-09-16T00:00:00.000Z',
+        trigger: 'timed', scheduledAt: '2026-09-16T00:00:00.000Z', deliveredAt: '2026-09-16T00:00:00.000Z',
         messageId: otherMessage.id, targetSessionId: brandString<SessionId>('other'),
       },
     ])
@@ -570,7 +570,7 @@ describe('Schedule dispatch failures and concurrent changes', () => {
       '2026-09-17T00:00:00.000Z', '2026-09-16T00:05:00.000Z',
     ])
     expect(records.map(item => item.lastDelivery)).toEqual([0, 1].map(() => ({
-      scheduledAt: '2026-09-16T00:00:00.000Z', deliveredAt: '2026-09-16T00:00:00.000Z', messageId: message.id,
+      trigger: 'timed', scheduledAt: '2026-09-16T00:00:00.000Z', deliveredAt: '2026-09-16T00:00:00.000Z', messageId: message.id,
       targetSessionId: ORIGINAL,
     })))
   })
