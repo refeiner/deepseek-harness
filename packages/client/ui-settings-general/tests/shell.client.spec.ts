@@ -147,6 +147,7 @@ describe('ui-settings-general shell', () => {
   it('projects the roster Connection control without copying its state; reconnect opens a new $events generation', async ({ start }) => {
     const c = await start()
     const injected = injectedOf(c)
+    if (!injected.hooks.connectionState || !injected.reconnect) throw new Error('Missing native connection controls')
     expect(injected.hooks.connectionState).toBe(c.connection.state)
     expect(injected.hooks.connectionState.getSnapshot()).toBe('connected')
     injected.reconnect()

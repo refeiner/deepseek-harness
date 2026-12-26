@@ -195,7 +195,9 @@ export function ScopeProvider({
   const host = useHost()
   observableHook(host.scopeRevision)(value => value)
   const adapter = host.scope(scope)
-  if (adapter === undefined) throw new SlotAssemblyError(`scope '${scope}' rendered without an installed adapter`)
-  const binding = observableHook(adapter.current)(value => value)
+  const standalone = (globalThis as { __DSH_STANDALONE__?: boolean }).__DSH_STANDALONE__ === true
+  const source = adapter?.current ?? (standalone && scope === 'session-maybe' ? host.root : undefined)
+  if (source === undefined) throw new SlotAssemblyError(`scope '${scope}' rendered without an installed adapter`)
+  const binding = observableHook(source)(value => value)
   return <ScopeBindingContext.Provider value={binding}>{children}</ScopeBindingContext.Provider>
 }

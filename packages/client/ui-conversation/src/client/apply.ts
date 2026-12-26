@@ -66,7 +66,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
  * Conversation shell renders with, and `uiResponsive` provides the input bar's `useMobile`, so the plugin unloads and
  * reloads with them.
  */
-export const inject = [
+import { TextConversation } from './skeleton/TextConversation.tsx'
+const standalone = (globalThis as { __DSH_STANDALONE__?: boolean }).__DSH_STANDALONE__ === true
+export const inject = standalone ? ['slots', 'locale', 'textConversation'] : [
   'slots', 'sessions', 'fileUpload', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'locale', 'configForms',
   'uiResponsive',
 ]
@@ -155,6 +157,19 @@ function concreteConversation(ctx: Context): ConversationController {
  * @param config - Host-synced live configuration.
  */
 export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): void {
+  if (standalone) {
+    ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-conversation: dictionaries')
+    ctx.slots.inject('main', () => ctx.slots.register({
+      name: 'main', key: 'conversation', locale: NS,
+      children: {
+        'conversation.hero.brand.mark': { kind: 'single', scope: 'root' },
+        'conversation.text.messages': { kind: 'single', scope: 'root' },
+        'conversation.text.accessory': { kind: 'single', scope: 'root' },
+      },
+      inject: () => ({ hooks: { text: ctx.textConversation.state }, actions: ctx.textConversation.actions }),
+    }, TextConversation))
+    return
+  }
   const sessions = ctx.sessions
   const slots = ctx.slots
   const fileUploadLimit = config.maxConcurrentFileUploads

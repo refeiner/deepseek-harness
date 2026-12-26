@@ -562,53 +562,25 @@ export function SessionNodeItem({
   const menuOpen = useContextMenuOpener(opener => opener === menuOpener)
   const dragPreview = useRowDragPreview(css.dragPreview as string, DRAG_PREVIEW_PROPERTIES)
   const rowRef = useRef<HTMLDivElement>(null)
-  const titleRef = useRef<HTMLSpanElement>(null)
-  // A browser or desktop shell may withhold the click that activates the window, and the next
-  // click then arrives with detail 2 and fires dblclick, so rename requires a
-  // detail-1 press on this title since the window last lost focus.
-  const renameArmed = useRef(false)
-  const disarmRename = useRef(() => { renameArmed.current = false }).current
-  const marquee = useHoverMarquee(titleRef, { hold: menuOpen })
+  const { rowProps, titleProps, onKeyDown } = useSessionRow({
+    selected, menuOpen,
+    className: clsx(row.archived && css.archived,
+      drag?.marker === 'before' && css.dropBefore, drag?.marker === 'after' && css.dropAfter),
+    open: () => { onOpen(node.id) },
+    rename: row.blank || !renamable ? undefined : () => { onRenameRequest(node.id, row.title) },
+  })
   useEffect(() => {
     if (onReveal === undefined) return
     rowRef.current?.scrollIntoView({ block: 'nearest' })
     onReveal(node)
   }, [node, onReveal])
-  const armRename = useCallback((e: MouseEvent<HTMLSpanElement>): void => {
-    if (e.detail !== 1) return
-    renameArmed.current = true
-    // One shared function and options: repeated presses add one listener.
-    window.addEventListener('blur', disarmRename, { once: true })
-  }, [disarmRename])
-  const requestRename = useCallback((e: MouseEvent<HTMLSpanElement>): void => {
-    e.stopPropagation()
-    if (!renameArmed.current) return
-    renameArmed.current = false
-    onRenameRequest(node.id, row.title)
-  }, [node.id, onRenameRequest, row.title])
   const ownRow = (
     <div
       ref={rowRef}
       data-row-key={`session:${node.id}`}
-      className={clsx(
-        css.sessionRow, selected && css.selected, menuOpen && css.menuOpen,
-        row.archived && css.archived,
-        drag?.marker === 'before' && css.dropBefore, drag?.marker === 'after' && css.dropAfter,
-      )}
-      role="treeitem"
-      aria-selected={selected}
+      {...rowProps}
       aria-description={row.archived ? t('toast.archivedNotOpenable') : undefined}
-      tabIndex={0}
-
-      onClick={() => { onOpen(node.id) }}
-      {...getTriggerProps(row.blank ? undefined : { kind: 'session', value: { sessionId: node.id, displayTitle: row.title } }, { onKeyDown: (event) => {
-        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
-        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-        event.preventDefault()
-        onOpen(node.id)
-      } }, menuOpener)}
-      onPointerEnter={marquee.onPointerEnter}
-      onPointerLeave={marquee.onPointerLeave}
+      {...getTriggerProps(row.blank ? undefined : { kind: 'session', value: { sessionId: node.id, displayTitle: row.title } }, { onKeyDown }, menuOpener)}
       draggable={draggable}
       onDragStart={!draggable
         ? undefined
@@ -648,14 +620,7 @@ export function SessionNodeItem({
           ? <SessionStatusDots statuses={statuses} />
           : renderSlot('sidebar.session.row.leading', { sessionId: node.id }))}
       </span>
-      <MarqueeText
-        ref={titleRef}
-        className={css.title}
-        onMouseDown={armRename}
-        onDoubleClick={row.blank || !renamable ? undefined : requestRename}
-      >
-        {title}
-      </MarqueeText>
+      <MarqueeText {...titleProps}>{title}</MarqueeText>
       {/* Blank rows have no first prompt, so neither trailing details nor
           actions for existing content are available. */}
       {!row.blank && (
@@ -706,4 +671,49 @@ export function SessionNodeItem({
       copiedLabel={t('hover.copied')}
     />
   )
+}
+
+/**
+ * @param options - row state and permitted actions from the active data source.
+ * @returns DOM bindings for the row and title, with keyboard activation for the menu trigger.
+ */
+export function useSessionRow({ selected, menuOpen, className, open, rename }: {
+  selected: boolean
+  menuOpen: boolean
+  className?: string
+  open: () => void
+  rename: (() => void) | undefined
+}) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const marquee = useHoverMarquee(ref, { hold: menuOpen })
+  // Window activation can swallow the first press and deliver only detail 2.
+  const armed = useRef(false)
+  const disarm = useCallback(() => { armed.current = false }, [])
+  useEffect(() => () => { window.removeEventListener('blur', disarm) }, [disarm])
+  const onMouseDown = (event: MouseEvent<HTMLSpanElement>): void => {
+    if (event.detail !== 1 || !rename) return
+    armed.current = true
+    window.addEventListener('blur', disarm, { once: true })
+  }
+  const onDoubleClick = (event: MouseEvent<HTMLSpanElement>): void => {
+    event.stopPropagation()
+    if (!armed.current) return
+    disarm()
+    rename?.()
+  }
+  // Menu controls and modified shortcuts keep their own keys.
+  const onKeyDown = (event: React.KeyboardEvent): void => {
+    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    event.preventDefault()
+    open()
+  }
+  return {
+    rowProps: {
+      className: clsx(css.sessionRow, selected && css.selected, menuOpen && css.menuOpen, className),
+      role: 'treeitem', 'aria-selected': selected, tabIndex: 0, onClick: open, ...marquee,
+    },
+    onKeyDown,
+    titleProps: { ref, className: css.title, onMouseDown, onDoubleClick: rename && onDoubleClick },
+  }
 }

@@ -348,3 +348,7 @@
   font-size: 12px;
   line-height: 15px;
 }
+
+.textTranscript { width: min(var(--dsh-chat-content-width, 760px), 100% - 32px); margin: 32px auto; overflow-wrap: anywhere; }
+.textActions { display: flex; gap: 6px; padding: 6px 0 24px; }
+[data-message-role='user'] .textActions { justify-content: flex-end; }

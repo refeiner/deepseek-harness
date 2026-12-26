@@ -1,3 +1,4 @@
+import type { ReactNode, Ref } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
@@ -202,16 +203,6 @@ export function ConversationContent(props: ConversationContentProps) {
     { fallback: composerBar, fallbackOnly: sessionId === undefined, overlay: true },
   )
 
-  // Sticky wraps the whole chain output (fallback + elected overlay), not
-  // only `.composerStack`: overlay:true renders those as siblings, and sticky
-  // on the fallback alone would leave a business-owned takeover at the content
-  // end off-screen when the user is not pinned to the floor.
-  const composerSeat = (
-    <div ref={seatResizeRef} className={css.composerSeat} data-composer-seat="" data-conversation-region="composer">
-      {composer}
-    </div>
-  )
-
   return (
     <div
       ref={setBody}
@@ -225,13 +216,27 @@ export function ConversationContent(props: ConversationContentProps) {
       {/* The frame wraps the scroll body in every phase, so leaving the home keeps the composer mounted. */}
       {renderSlot('conversation.hero.frame', { hero: hero && props.variant !== 'embedded' }, {
         children: (
-          <div className={css.scrollBody} data-conversation-scroll="">
+          <ConversationScroll seatRef={seatResizeRef} composer={composer}>
             {sessionId === undefined ? null : <Views />}
-            {composerSeat}
-          </div>
+          </ConversationScroll>
         ),
       })}
       <WidthControls container={body} phase={phase} />
     </div>
   )
+}
+
+/** The sticky seat encloses the entire composer, including any elected overlay. */
+export function ConversationScroll({ scrollRef, seatRef, children, composer }: {
+  scrollRef?: Ref<HTMLDivElement>
+  seatRef?: Ref<HTMLDivElement>
+  children: ReactNode
+  composer: ReactNode
+}) {
+  return <div ref={scrollRef} className={css.scrollBody} data-conversation-scroll="">
+    {children}
+    <div ref={seatRef} className={css.composerSeat} data-composer-seat="" data-conversation-region="composer">
+      {composer}
+    </div>
+  </div>
 }

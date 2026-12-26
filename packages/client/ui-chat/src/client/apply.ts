@@ -79,7 +79,9 @@ export const CHAT_NODE_INJECT: ChatNodeInjected = {
 }
 
 /** Services required by the Chat target and its presentation registrations. */
-export const inject = [
+import { TextMessages } from './chat/TextMessages.tsx'
+const standalone = (globalThis as { __DSH_STANDALONE__?: boolean }).__DSH_STANDALONE__ === true
+export const inject = standalone ? ['slots', 'locale'] : [
   'slots', 'sessions', 'uiWorkspace', 'uiSession', 'uiConversation', 'locale',
   'configForms', 'connection', 'remote', 'remote.session', 'sidebarRight', 'fileDrag',
 ]
@@ -89,6 +91,13 @@ export const inject = [
  * @param ctx - Client root context.
  */
 export function apply(ctx: Context): void {
+  if (standalone) {
+    ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-chat: dictionaries')
+    ctx.slots.inject('conversation.text.messages', () => ctx.slots.register({
+      name: 'conversation.text.messages', locale: NS,
+    }, TextMessages))
+    return
+  }
   const quotaNotice = createSnapshotStore<QuotaNoticeState | null>(null)
   let quotaNoticeSeq = 0
   // Each hold is its own token, so a release can only drop the hold it was

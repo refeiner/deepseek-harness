@@ -197,7 +197,7 @@ const BUILTIN_INSPECT_TOKENS: readonly ThemeTokenInspection[] = Object.freeze([
  */
 export class ThemeRuntime {
   private readonly ctx: ClientContext
-  private readonly host: ConfigForm<ThemeSettings>
+  private readonly host: ConfigForm<ThemeSettings> | undefined
   private themes: ThemeDefinition[] = [...BUILTIN_THEMES]
   private preference: ThemePreference
   private fontSizes: FontSizes = bootstrapFontSizes()
@@ -216,7 +216,7 @@ export class ThemeRuntime {
    * media-query and scope listeners are released through ctx.effect on dispose).
    * @param host - durable preference scope owned by the same plugin.
    */
-  constructor(ctx: ClientContext, host: ConfigForm<ThemeSettings>) {
+  constructor(ctx: ClientContext, host?: ConfigForm<ThemeSettings>) {
     this.ctx = ctx
     this.host = host
     this.preference = bootstrapPreference()
@@ -234,7 +234,7 @@ export class ThemeRuntime {
         return () => { media.removeEventListener('change', onChange) }
       }, 'ui-theme: prefers-color-scheme listener')
     }
-    ctx.effect(() => host.subscribe(() => { this.adopt() }), 'ui-theme: settings scope adoption')
+    if (host !== undefined) ctx.effect(() => host.subscribe(() => { this.adopt() }), 'ui-theme: settings scope adoption')
     this.adopt()
     installFontSizeShortcuts(ctx, (delta) => { this.adjustFontSizes(delta) })
   }
@@ -278,7 +278,7 @@ export class ThemeRuntime {
     }
     if (this.preference === id) return
     this.preference = id as ThemePreference
-    if (isThemePreference(id)) this.write(() => this.host.set(THEME_PREFERENCE_FIELD, id))
+    if (isThemePreference(id)) this.write(host => host.set(THEME_PREFERENCE_FIELD, id))
     this.publish()
   }
 
@@ -293,7 +293,7 @@ export class ThemeRuntime {
     if (!isFontSize(role, px)) throw new Error(`${role} font size ${px} is outside ${spec.min}..${spec.max}`)
     if (this.fontSizes[role] === px) return
     this.fontSizes = Object.freeze({ ...this.fontSizes, [role]: px })
-    this.write(() => this.host.set(spec.field, px))
+    this.write(host => host.set(spec.field, px))
     this.publish()
   }
 
@@ -315,7 +315,7 @@ export class ThemeRuntime {
     const ops = Object.entries(fields).map(([field, value]) => ({ op: 'set' as const, path: [field], value }))
     if (ops.length === 0) return
     this.fontSizes = Object.freeze(fontSizes)
-    this.write(() => this.host.mutate(ops))
+    this.write(host => host.mutate(ops))
     this.publish()
   }
 
@@ -330,14 +330,15 @@ export class ThemeRuntime {
     const list = normalizeFontFamily(value)
     if (this.fontFamilies[role] === list) return
     this.fontFamilies = Object.freeze({ ...this.fontFamilies, [role]: list })
-    this.write(() => this.host.set(FONT_FAMILY_FIELDS[role], list))
+    this.write(host => host.set(FONT_FAMILY_FIELDS[role], list))
     this.publish()
   }
 
   /** Queue one settings write, then adopt the durable section once no own write remains. */
-  private write(operation: () => Promise<boolean>): void {
+  private write(operation: (host: ConfigForm<ThemeSettings>) => Promise<boolean>): void {
+    if (this.host === undefined) return
     this.pendingWrites += 1
-    void operation().finally(() => {
+    void operation(this.host).finally(() => {
       this.pendingWrites -= 1
       this.adopt()
     })
@@ -346,7 +347,7 @@ export class ThemeRuntime {
   /** Adopt the scope's accepted durable preference without writing it back. */
   private adopt(): void {
     if (this.pendingWrites > 0) return
-    const section = this.host.getSnapshot().value
+    const section = this.host?.getSnapshot().value
     if (section === undefined) return
     const fontFamilies = durableFontFamilies(section)
     const fontSizes = sectionFontSizes(section)
@@ -609,7 +610,8 @@ function installFontSizeShortcuts(ctx: ClientContext, adjust: (delta: 1 | -1) =>
  * row. `remote` carries the forwarded settings invalidation that
  * `ctx.configForms.get(entryId)` subscribes to on this context.
  */
-export const inject = ['slots', 'locale', 'remote', 'configForms']
+const standalone = (globalThis as { __DSH_STANDALONE__?: boolean }).__DSH_STANDALONE__ === true
+export const inject = standalone ? ['slots', 'locale'] : ['slots', 'locale', 'remote', 'configForms']
 
 /**
  * Client plugin body: publish the `useTheme` standard prop, provide the theme
@@ -622,7 +624,7 @@ export const inject = ['slots', 'locale', 'remote', 'configForms']
 export function apply(ctx: ClientContext): void {
   installThemeStyles(ctx)
   ctx.effect(() => ctx.locale.register(SETTINGS_NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-theme: settings row dictionaries')
-  const host = ctx.configForms.get<ThemeSettings>(THEME_SETTINGS_NAMESPACE)
+  const host = standalone ? undefined : ctx.configForms.get<ThemeSettings>(THEME_SETTINGS_NAMESPACE)
   const theme = new ThemeRuntime(ctx, host)
   // Published before the service, so a plugin that injects `theme` always finds `useTheme`.
   ctx.slots.provideRoot({

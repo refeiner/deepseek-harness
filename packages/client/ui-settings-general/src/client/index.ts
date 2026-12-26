@@ -92,7 +92,8 @@ const NS = 'settings'
  * ui-settings' apply, whose activation order relative to this one is NOT
  * constrained; registrations depend on their slots through `slots.inject()`.
  */
-export const inject = ['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'modules', 'remoteAccess']
+const standalone = (globalThis as { __DSH_STANDALONE__?: boolean }).__DSH_STANDALONE__ === true
+export const inject = standalone ? ['slots', 'locale', 'shortcuts', 'modules'] : ['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'modules', 'remoteAccess']
 
 /**
  * Register the `settings` dictionaries, the chrome content, and the General
@@ -108,7 +109,7 @@ export function apply(ctx: ClientContext): void {
       return true
     },
   }), 'ui-settings-general: section navigation')
-  ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+  if (!standalone) ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
     name: 'settings.general.group.display.item', id: 'developer-tools', order: 15, locale: NS,
     inject: (): DeveloperToolsRowInjected => ({
       hooks: { developerTools: ctx.configForms.developerTools.enabled },
@@ -140,7 +141,7 @@ export function apply(ctx: ClientContext): void {
     },
   }, CurrentVersionRow))
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-general: dictionaries')
-  const connection = ctx.get('connection') as ConnectionHandle
+  const connection = standalone ? undefined : ctx.get('connection') as ConnectionHandle
   const carrier = (globalThis as typeof globalThis & { dshDesktop?: { protocolVersion: number; updates?: DesktopUpdateBridge } }).dshDesktop
   const desktopUpdate = new DesktopUpdateSource(carrier?.protocolVersion === 1 ? carrier.updates : undefined)
   ctx.effect(() => () => { desktopUpdate.dispose() }, 'ui-settings-general: desktop update carrier')
@@ -160,7 +161,7 @@ export function apply(ctx: ClientContext): void {
     }, DesktopChannelToast))
   }
 
-  ctx.slots.inject('sidebar.toggle.badge', () => ctx.slots.register({
+  if (connection !== undefined) ctx.slots.inject('sidebar.toggle.badge', () => ctx.slots.register({
     name: 'sidebar.toggle.badge', locale: NS,
     inject: () => ({ hooks: { desktopUpdate: desktopUpdate.store, connectionState: connection.state } }),
   }, DesktopUpdateBadge))
@@ -200,7 +201,7 @@ export function apply(ctx: ClientContext): void {
     children: { 'settings.general.group.updates.item': { kind: 'list', scope: 'root' } },
   }, UpdatesGroup))
   // The shared ConfigForm mirror updates after document commits and reconnects.
-  const documentController = ctx.remote.$host.isLoopback
+  const documentController = !standalone && ctx.remote.$host.isLoopback
     ? new SettingsDocumentStore(ctx, ctx.configForms.describe())
     : undefined
   const documentInjected = documentController === undefined
@@ -222,11 +223,11 @@ export function apply(ctx: ClientContext): void {
   let onboardingSteps: readonly SettingsOnboardingStep[] = []
   const shellInjected = (): SettingsRootInjected => ({
     openDesktopUpdate: () => { desktopUpdate.open() },
-    reconnect: () => { connection.reconnect() },
+    ...(connection && { reconnect: () => { connection.reconnect() } }),
     hooks: {
       shortcuts: ctx.shortcuts.catalog,
       desktopUpdate: desktopUpdate.store,
-      connectionState: connection.state,
+      ...(connection && { connectionState: connection.state }),
       sections: {
         getSnapshot: () => {
           const version = ctx.slots.getVersion('settings.section')
@@ -274,7 +275,7 @@ export function apply(ctx: ClientContext): void {
     },
   })
   // The settings shell reads this host's configuration, so it follows access to its description.
-  ctx.remoteAccess.whenAccess('settings/describe', () =>
+  const registerShell = () =>
     ctx.slots.inject('sidebar.settings', () => {
       const shellHandle = createSettingsShellStore()
       const shellInstance = shellHandle.create()
@@ -317,7 +318,9 @@ export function apply(ctx: ClientContext): void {
         inject: shellInjected,
       }, SettingsRoot)
       return () => { if (sectionNavigation === navigation) sectionNavigation = null; disposeCommand(); disposeSlot() }
-    }))
+    })
+  if (standalone) registerShell()
+  else ctx.remoteAccess.whenAccess('settings/describe', registerShell)
 
   ctx.slots.inject('settings.trigger', () =>
     ctx.slots.register({ name: 'settings.trigger', locale: NS }, TriggerContent))

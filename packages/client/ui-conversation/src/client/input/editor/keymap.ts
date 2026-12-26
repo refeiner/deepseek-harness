@@ -210,13 +210,10 @@ function moveToLineBoundary(editor: LexicalEditor, event: KeyboardEvent, recentl
   return true
 }
 
-/**
- * Register the composer keymap on one editor.
- * @param editor - the shell-owned editor.
- * @param handlers - bar-supplied behavior.
- * @returns the unregister disposer.
- */
-export function registerComposerKeymap(editor: LexicalEditor, handlers: ComposerKeymapHandlers): () => void {
+/** Shared IME lifetime and submit gesture. Only the native composer arbitrates menus. */
+export function registerComposerSubmit(editor: LexicalEditor,
+  handlers: Pick<ComposerKeymapHandlers, 'canSubmit' | 'submit'> & Partial<Pick<ComposerKeymapHandlers, 'arbitrate'>>,
+) {
   // Composition watch: true through composition and for one tick after
   // compositionend (Safari's late closing keydown). The listener rides the
   // root element and re-arms on root swaps.
@@ -239,6 +236,55 @@ export function registerComposerKeymap(editor: LexicalEditor, handlers: Composer
   }
   const recentlyComposing = (): boolean => composing || Date.now() < composingUntil
 
+  const unregister = mergeRegister(
+    editor.registerRootListener((root, prevRoot) => {
+      prevRoot?.removeEventListener('compositionstart', onCompositionStart)
+      prevRoot?.removeEventListener('compositionend', onCompositionEnd)
+      prevRoot?.removeAttribute('data-composer-composing')
+      composing = false
+      composingUntil = 0
+      rootElement = root
+      root?.addEventListener('compositionstart', onCompositionStart)
+      root?.addEventListener('compositionend', onCompositionEnd)
+      syncComposition()
+    }),
+    editor.registerUpdateListener(syncComposition),
+    editor.registerCommand(KEY_ENTER_COMMAND, (event) => {
+      // Returning true stops Lexical's fallback line break without consuming
+      // the DOM event that application shortcuts need.
+      if (event !== null && (event.altKey || event.getModifierState('AltGraph')
+        || (event.ctrlKey && event.metaKey) || (event.shiftKey && (event.ctrlKey || event.metaKey)))) return true
+      // Plain Shift+Enter keeps its native line break, including during composition.
+      if (event?.shiftKey === true) return false
+      if (event !== null && isComposingEvent(event, recentlyComposing)) {
+        // The IME consumes this Enter (candidate pick); neither submit nor
+        // break the line. No preventDefault: the browser owns the gesture.
+        return true
+      }
+      // Menu-open Enter picks the highlight through arbitration; a
+      // no-highlight menu passes down to the submit gesture.
+      if (handlers.arbitrate && handlers.arbitrate('enter', false) !== 'pass') {
+        event?.preventDefault()
+        return true
+      }
+      event?.preventDefault()
+      if (event?.repeat === true) return true // held-down Enter must not machine-gun sends
+      if (!handlers.canSubmit()) return true
+      handlers.submit(event?.ctrlKey === true || event?.metaKey === true)
+      return true
+    }, COMMAND_PRIORITY_CRITICAL),
+  )
+  return { recentlyComposing, unregister }
+}
+
+/**
+ * Register the composer keymap on one editor.
+ * @param editor - the shell-owned editor.
+ * @param handlers - bar-supplied behavior.
+ * @returns the unregister disposer.
+ */
+export function registerComposerKeymap(editor: LexicalEditor, handlers: ComposerKeymapHandlers): () => void {
+  const { recentlyComposing, unregister } = registerComposerSubmit(editor, handlers)
   const arrow = (key: ArbitrateKey) => (event: KeyboardEvent | null): boolean => {
     const inComposition = event !== null && isComposingEvent(event, recentlyComposing)
     if (handlers.arbitrate(key, inComposition) !== 'pass') {
@@ -261,17 +307,7 @@ export function registerComposerKeymap(editor: LexicalEditor, handlers: Composer
   }
 
   return mergeRegister(
-    editor.registerRootListener((root, prevRoot) => {
-      prevRoot?.removeEventListener('compositionstart', onCompositionStart)
-      prevRoot?.removeEventListener('compositionend', onCompositionEnd)
-      prevRoot?.removeAttribute('data-composer-composing')
-      composing = false
-      composingUntil = 0
-      rootElement = root
-      root?.addEventListener('compositionstart', onCompositionStart)
-      root?.addEventListener('compositionend', onCompositionEnd)
-      syncComposition()
-    }),
+    unregister,
     editor.registerCommand(KEY_DOWN_COMMAND, (event) => {
       if (moveToLineBoundary(editor, event, recentlyComposing)) return true
       if (!isApplePlatform() || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false
@@ -284,7 +320,6 @@ export function registerComposerKeymap(editor: LexicalEditor, handlers: Composer
         || event.ctrlKey || event.altKey || event.shiftKey) return false
       return movePastQuote(editor, event)
     }, COMMAND_PRIORITY_CRITICAL),
-    editor.registerUpdateListener(syncComposition),
     editor.registerCommand(KEY_ARROW_UP_COMMAND, history('up'), COMMAND_PRIORITY_CRITICAL),
     editor.registerCommand(KEY_ARROW_DOWN_COMMAND, history('down'), COMMAND_PRIORITY_CRITICAL),
     // Tab settles the highlighted completion and passes without one, keeping
@@ -314,30 +349,6 @@ export function registerComposerKeymap(editor: LexicalEditor, handlers: Composer
         return true
       }
       return false
-    }, COMMAND_PRIORITY_CRITICAL),
-    editor.registerCommand(KEY_ENTER_COMMAND, (event) => {
-      // Returning true stops Lexical's fallback line break without consuming
-      // the DOM event that application shortcuts need.
-      if (event !== null && (event.altKey || event.getModifierState('AltGraph')
-        || (event.ctrlKey && event.metaKey) || (event.shiftKey && (event.ctrlKey || event.metaKey)))) return true
-      // Plain Shift+Enter keeps its native line break, including during composition.
-      if (event?.shiftKey === true) return false
-      if (event !== null && isComposingEvent(event, recentlyComposing)) {
-        // The IME consumes this Enter (candidate pick); neither submit nor
-        // break the line. No preventDefault: the browser owns the gesture.
-        return true
-      }
-      // Menu-open Enter picks the highlight through arbitration; a
-      // no-highlight menu passes down to the submit gesture.
-      if (handlers.arbitrate('enter', false) !== 'pass') {
-        event?.preventDefault()
-        return true
-      }
-      event?.preventDefault()
-      if (event?.repeat === true) return true // held-down Enter must not machine-gun sends
-      if (!handlers.canSubmit()) return true
-      handlers.submit(event?.ctrlKey === true || event?.metaKey === true)
-      return true
     }, COMMAND_PRIORITY_CRITICAL),
     editor.registerCommand(PASTE_COMMAND, (event) => {
       // Duck-typed: the payload union includes InputEvent, and test engines

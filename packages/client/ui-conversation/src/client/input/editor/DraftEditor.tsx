@@ -21,11 +21,11 @@ export interface DraftEditorProps {
   readonly placeholderText: string
   /** Session eligible for plugin guidance while the empty editor accepts input. */
   readonly placeholderSessionId: SessionId | undefined
-  readonly renderSlotChain: PropsRenderSlots<'conversation.input.placeholder'>['renderSlotChain']
+  readonly renderSlotChain?: PropsRenderSlots<'conversation.input.placeholder'>['renderSlotChain']
   readonly ariaLabel: string
   readonly workspaceTrigger: boolean
   readonly workspacePickerOpen: boolean
-  readonly onWorkspaceKeyDown: KeyboardEventHandler<HTMLDivElement>
+  readonly onWorkspaceKeyDown?: KeyboardEventHandler<HTMLDivElement>
   readonly hint: string | null
   readonly showPlaceholder: boolean
 }
@@ -62,7 +62,7 @@ export function DraftEditor({
           <div id={placeholderId} aria-hidden className={css.placeholder} data-composer-placeholder>
             {placeholderSessionId === undefined
               ? placeholderText
-              : renderSlotChain('conversation.input.placeholder', { sessionId: placeholderSessionId }, { fallback: placeholderText })}
+              : renderSlotChain?.('conversation.input.placeholder', { sessionId: placeholderSessionId }, { fallback: placeholderText })}
           </div>
         )}
         <DecoratorPortals editor={workspaceTrigger ? null : editor} />

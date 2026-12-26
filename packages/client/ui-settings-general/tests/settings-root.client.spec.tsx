@@ -50,7 +50,7 @@ const SEAT_CONTENT: Record<string, string> = {
 }
 
 type AttentionSnapshot = Parameters<Parameters<SettingsRootComponentProps['useSessionStatus']>[0]>[0]
-type ConnectionSnapshot = Parameters<Parameters<SettingsRootComponentProps['useConnectionState']>[0]>[0]
+type ConnectionSnapshot = Parameters<Parameters<NonNullable<SettingsRootComponentProps['useConnectionState']>>[0]>[0]
 const noAttention: AttentionSnapshot = new Map()
 const useSessionStatus: SettingsRootComponentProps['useSessionStatus'] = selector => selector(noAttention)
 

@@ -8,7 +8,7 @@
  */
 import type { ConnectionState } from '@deepseek-ai/dsh-client-connection/client'
 import type {
-  HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime,
+  HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, SnapshotSelectorHook,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls ui-sidebar's SlotMap merge (the 'sidebar.settings' entry)
 // into every program that sees this contract.
@@ -42,14 +42,14 @@ export type SettingsRootInjected = {
   /** Request the current shell-owned update action. */
   openDesktopUpdate: () => void
   /** Request a fresh logical generation and physical WebSocket immediately. */
-  reconnect: () => void
+  reconnect?: () => void
   hooks: {
     /** Effective command presentation, shared with the reference. */
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>
     /** Shared Electron status for both sidebar locations. */
     desktopUpdate: HostObservable<DesktopUpdateView>
     /** Connection-owned state for the current Host connection. */
-    connectionState: HostObservable<ConnectionState | undefined>
+    connectionState?: HostObservable<ConnectionState | undefined>
     /** settings.section ledger projected into ordered nav rows. */
     sections: HostObservable<readonly SettingsSectionRow[]>
     /** settings.onboarding ledger projected into coordinator order. */
@@ -76,6 +76,8 @@ export type SettingsRootComponentProps =
     | 'settings.onboarding'
   >
   & PropsRenderFactories
-  & InjectFace<SettingsRootInjected>
+  // InjectFace infers never for an optional source. Only native shells have this selector.
+  & Omit<InjectFace<SettingsRootInjected>, 'useConnectionState'>
+  & { useConnectionState?: SnapshotSelectorHook<ConnectionState | undefined> }
   & PropsLocale<'settings'>
   & PropsStore<ReturnType<typeof createSettingsShellStore>>

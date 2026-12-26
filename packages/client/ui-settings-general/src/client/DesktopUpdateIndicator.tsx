@@ -87,7 +87,7 @@ export function DesktopUpdateIndicator({ wide, hidden, t, view, onOpen }: {
 }
 
 type BadgeProps = PropsRuntime<'sidebar.toggle.badge'> & PropsLocale<'settings'>
-  & Pick<InjectFace<SettingsRootInjected>, 'useDesktopUpdate' | 'useConnectionState'>
+  & Pick<InjectFace<{ hooks: Required<SettingsRootInjected['hooks']> }>, 'useDesktopUpdate' | 'useConnectionState'>
 
 /**
  * @param props - Framework-bound carrier and connection state.

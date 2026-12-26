@@ -149,6 +149,7 @@ export function SidebarRoot({
   width,
   drawer,
   animating,
+  textLabel,
   startSession,
   toggleSidebar,
   selectPanel,
@@ -171,7 +172,7 @@ export function SidebarRoot({
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
   // A page whose access snapshot excludes starting a Session offers no New Session affordance.
-  const canStartSession = useRemoteAccess('session/create')
+  const canStartSession = useRemoteAccess?.('session/create') ?? (textLabel !== undefined)
   const toggleLabel = collapsed ? t('toggle.open') : t('toggle.collapse')
   // Wide content stays mounted while the collapse animates (fading via
   // .collapsed .wide), unmounts at settle, and remounts right away on expand.
@@ -342,7 +343,7 @@ export function SidebarRoot({
               <button
                 type="button"
                 className={clsx(css.brand, css.wide)}
-                aria-label={t('session.new.label')}
+                aria-label={textLabel ?? t('session.new.label')}
                 aria-keyshortcuts={newShortcut?.aria}
                 onClick={(event) => {
                   if ((event.target as Element).closest('[data-copy-version]') !== null) return
@@ -361,11 +362,11 @@ export function SidebarRoot({
         <div className={css.newSessionRow}>
           {renderSlot('sidebar.session.action', { wide }, {
             children: (
-              <Tooltip label={t('session.new.label')} shortcutKeys={newShortcut?.keys} delayMs={500} side={captionTooltipSide} disabled={wide}>
+              <Tooltip label={textLabel ?? t('session.new.label')} shortcutKeys={newShortcut?.keys} delayMs={500} side={captionTooltipSide} disabled={wide}>
                 <button
                   type="button"
                   className={css.newSession}
-                  aria-label={t('session.new.label')}
+                  aria-label={textLabel ?? t('session.new.label')}
                   aria-keyshortcuts={newShortcut?.aria}
                   onClick={openNewSession}
                 >
@@ -373,7 +374,7 @@ export function SidebarRoot({
                     {wide
                       ? <IconNewChatOutlineMedium size={14} />
                       : <IconNewChatOutlineRegular size={windowsTitlebar ? 16 : 18} />}
-                    {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{t('session.new')}</span>}
+                    {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{textLabel ?? t('session.new')}</span>}
                   </span></span>
                   {wide && newShortcut !== undefined && newShortcut.keys.length > 0 && <span className={css.newSessionShortcut} aria-hidden="true">
                     <ShortcutKeys keys={newShortcut.keys} />

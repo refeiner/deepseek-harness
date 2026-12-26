@@ -13,6 +13,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SidebarPanelMetadata, SidebarRootInjected, SidebarSectionInjected } from './contract/slots.ts'
 import { createPanelPins } from './panel-pins.ts'
 import { HeaderLeadingControls } from './HeaderLeadingControls.tsx'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { SidebarRoot } from './SidebarRoot.tsx'
 import { PanelIcon, PanelTrailing } from './PanelIcon.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type SidebarKey } from './locales.ts'
@@ -45,13 +46,15 @@ interface WorkspaceNavigation {
 }
 
 /** Services required by the sidebar plugin. */
-export const inject = ['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts']
+const standalone = (globalThis as { __DSH_STANDALONE__?: boolean }).__DSH_STANDALONE__ === true
+export const inject = standalone ? ['slots', 'layout', 'locale', 'shortcuts', 'textNavigation'] : ['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts']
 
 /** Registers the sidebar shell and its service callbacks.
  * @param ctx - Client root context.
  */
 export function apply(ctx: ClientContext): void {
-  const workspaceNavigation = ctx.get('uiWorkspace') as unknown as WorkspaceNavigation
+  const navigation = standalone ? ctx.textNavigation : undefined
+  const workspaceNavigation = standalone ? undefined : ctx.get('uiWorkspace') as unknown as WorkspaceNavigation
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar: dictionaries')
   const panels = createSnapshotStore<readonly SidebarPanelMetadata[]>([])
   const syncPanels = (): void => {
@@ -78,7 +81,11 @@ export function apply(ctx: ClientContext): void {
   const injectProps = (): SidebarRootInjected => ({
     // The shell's New Session button rides the Workspace UI's shared action
     // (current Session Workspace, then recent Workspace).
-    startSession: (workspaceId) => { workspaceNavigation.startSession(workspaceId) },
+    ...(navigation && { textLabel: navigation.actions.label }),
+    startSession: (workspaceId) => {
+      if (navigation) navigation.actions.create()
+      else workspaceNavigation?.startSession(workspaceId)
+    },
     toggleSidebar: () => { ctx.layout.toggleSidebar() },
     selectPanel: (id) => { ctx.layout.selectPanel(id) },
     setPinned: panelPins.setPinned,
@@ -120,4 +127,24 @@ export function apply(ctx: ClientContext): void {
     inject: injectProps,
   }, HeaderLeadingControls))
   syncPanels()
+}
+
+type Item = { id: string; title: string; group: string; temporary?: boolean }
+
+/** Optional navigation source for environments without workspaces. */
+export interface TextNavigation {
+  history: ObservableSnapshot<{ items: Item[]; active: string }>
+  actions: {
+    label: string
+    renameLabel: string
+    removeLabel: string
+    create(): void
+    select(id: string): void
+    rename(id: string, title: string): Promise<void>
+    remove(id: string): void
+  }
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context { textNavigation: TextNavigation }
 }

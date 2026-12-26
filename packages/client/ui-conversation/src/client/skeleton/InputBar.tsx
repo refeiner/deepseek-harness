@@ -15,6 +15,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
+import type { LexicalEditor } from 'lexical'
 import clsx from 'clsx'
 import {
   focusWithoutRing, IconPlusOutlineMedium, IconTriangleRightFillRegular, IconWarningOutlineRegular, Toast, Tooltip,
@@ -44,6 +45,53 @@ import { observeControlRow } from './control-row-layout.ts'
 import css from './InputBar.module.css'
 
 export type InputBarProps = ComposerBarProps<keyof typeof inputBarChildren>
+
+/**
+ * Keep the draft caret in view without scrolling the transcript or stealing focus from controls.
+ * @param options - borrowed editor, focus identity and the mode's input gates.
+ * @returns the draft scrollport and pointer handlers shared by both composers.
+ */
+export function useDraftSurface({ editor, mobile, locked, editable, sessionId, hasDraft }: {
+  editor: LexicalEditor | null
+  mobile: boolean
+  locked: boolean
+  editable: boolean
+  sessionId?: string | undefined
+  hasDraft: boolean
+}) {
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const revealSelection = (): void => { revealDraftSelection(scrollRef) }
+  useEffect(() => {
+    if (!locked && editor !== null && !mobile) focusDraftEditor(editor, revealSelection)
+  }, [locked, sessionId, editor, mobile])
+
+  // Restored content can arrive after focus. Reveal the caret without taking focus again.
+  useEffect(() => {
+    if (!locked && hasDraft) revealSelection()
+  }, [hasDraft])
+  useEffect(() => installDraftWheel(scrollRef), [])
+
+  const keepFocus = (e: MouseEvent<HTMLButtonElement>): void => {
+    keepDraftFocus(e, editor)
+  }
+
+  const onCardMouseDown = (e: MouseEvent<HTMLDivElement>): void => {
+    if (!editable || editor === null || e.button !== 0 || e.defaultPrevented) return
+    const target = e.target as Element
+    if (!e.currentTarget.contains(target)) return
+    // Only an element outside the composer overlays moves the caret; a text target has no `closest` and keeps the browser default.
+    if ((target as Partial<Element>).closest?.('[data-composer-overlay]') !== null) return
+    if (scrollRef.current?.contains(target)) return
+    const control = target.closest('button, a, input, select, textarea, [role="button"], [contenteditable], [tabindex]')
+    if (control !== null && control !== e.currentTarget && e.currentTarget.contains(control)) return
+    e.preventDefault()
+    // Lexical's stored selection can lag behind native caret moves, so calling
+    // editor.focus() on a focused editor can restore an older caret.
+    if (document.activeElement !== editor.getRootElement()) focusDraftEditor(editor, revealSelection)
+  }
+
+  return { scrollRef, revealSelection, keepFocus, onCardMouseDown }
+}
 
 export const InputBar = memo(function InputBar({
   useSession, useInput, inputActions, keyboard, addFiles, removeAttachment, resolveDraftAttachments,
@@ -153,7 +201,6 @@ export const InputBar = memo(function InputBar({
     return observeControlRow(row)
   }, [])
   const cardRef = useRef<HTMLDivElement | null>(null)
-  const scrollRef = useRef<HTMLDivElement | null>(null)
 
   const continuable = subagent?.address.mode === 'continuable'
   const disabled = removed || inert || !live || blocked !== undefined
@@ -184,22 +231,9 @@ export const InputBar = memo(function InputBar({
     }
   }, [attachments, input?.attachmentIds, inputActions])
 
-  // Scroll the draft scrollport the minimum that brings the selection focus
-  // into view — the browser's own behavior for typing, performed for the
-  // paths where it does not act (programmatic focus with preventScroll, and
-  // session switches that land the caret off screen). The live DOM selection
-  // is the ruler; no mirror layer exists to consult.
-  const revealSelection = (): void => {
-    revealDraftSelection(scrollRef)
-  }
-
-  // Automatic desktop focus restores and reveals the draft selection without
-  // scrolling the conversation.
-  useEffect(() => {
-    if (locked || editor === null) return
-    if (mobile) return
-    focusDraftEditor(editor, revealSelection)
-  }, [locked, sessionId, editor, mobile])
+  const { scrollRef, revealSelection, keepFocus, onCardMouseDown } = useDraftSurface({
+    editor, mobile, locked, editable, sessionId, hasDraft: draft !== '',
+  })
 
   // A read-only phase can move focus to the body. Restore the composer's
   // keyboard position without reopening the mobile keyboard or taking focus
@@ -220,27 +254,6 @@ export const InputBar = memo(function InputBar({
       focusDraftEditor(editor, revealSelection)
     }
   }, [machineBusy])
-
-  // A persisted draft arrives AFTER the unlock effect: DefaultConversationViews
-  // adopts it in its own mount effect, and a parent's mount effect runs after
-  // its children's. Reveal when the draft becomes non-empty so a restored long
-  // draft does not stay at its head with the caret at its end. This effect does
-  // not focus: send-clear, failed-send restore, and first-character transitions
-  // must not steal focus from another control the user moved to.
-  useEffect(() => {
-    if (locked || draft === '') return
-    revealSelection()
-  }, [draft !== ''])
-
-  // Wheel chaining on the draft scrollport, one lifetime (it is never
-  // unmounted — the inert state renders the same element disabled). While the
-  // capped box can still move in this direction, keep the native scroll; only
-  // at its own edge forward the delta to the active conversation scrollport, so
-  // a short draft never traps the gesture and a long draft stays scrollable.
-  // Hero mounts have no host and keep native wheel scrolling.
-  useEffect(() => {
-    return installDraftWheel(scrollRef)
-  }, [])
 
   // Intake pre-check: an addition that would break a projected image limit is
   // refused as a whole batch, announced immediately, and never enters the
@@ -324,29 +337,6 @@ export const InputBar = memo(function InputBar({
     accepts: () => gate.current.canAcceptDrop,
     add: (files, directories) => { gate.current.intakeFiles(files, directories) },
   }), [registerFileIntake, occurrence])
-
-  // Button presses steal focus from the editor; suppress at mousedown so
-  // typing continues seamlessly. Lexical's focus() carries preventScroll and
-  // restores the previous selection, so no reveal is needed: the caret has
-  // not moved, and the next keystroke gets the browser's native one.
-  const keepFocus = (e: MouseEvent<HTMLButtonElement>): void => {
-    keepDraftFocus(e, editor)
-  }
-
-  const onCardMouseDown = (e: MouseEvent<HTMLDivElement>): void => {
-    if (!editable || editor === null || e.button !== 0 || e.defaultPrevented) return
-    const target = e.target as Element
-    if (!e.currentTarget.contains(target)) return
-    // Only an element outside the composer overlays moves the caret; a text target has no `closest` and keeps the browser default.
-    if ((target as Partial<Element>).closest?.('[data-composer-overlay]') !== null) return
-    if (scrollRef.current?.contains(target)) return
-    const control = target.closest('button, a, input, select, textarea, [role="button"], [contenteditable], [tabindex]')
-    if (control !== null && control !== e.currentTarget && e.currentTarget.contains(control)) return
-    e.preventDefault()
-    // Lexical's stored selection can lag behind native caret moves, so calling
-    // editor.focus() on a focused editor can restore an older caret.
-    if (document.activeElement !== editor.getRootElement()) focusDraftEditor(editor, revealSelection)
-  }
 
   const onToggleCommandMenu = (): void => {
     if (keyboard === undefined) return
@@ -559,41 +549,16 @@ export const InputBar = memo(function InputBar({
                   onMouseDown={keepFocus}
                   onClick={stopAction}
                 >
-                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                    <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
-                  </svg>
+                  <PrimaryIcon stop />
                 </button>
               </Tooltip>
             )}
             {(primaryStops ? cancelDenied : promptDenied) ? null : (
               <Tooltip label={primaryStops ? t('input.stop') : primaryLabel} shortcutKeys={primaryStops ? stopKeys : undefined} side="top" delayMs={500} disabled={primaryDisabled} portal>
-                <button
-                  type="button"
-                  className={css.primary}
-                  aria-label={primaryLabel}
-                  aria-busy={sending}
-                  data-sending={sending ? '' : undefined}
-                  disabled={primaryDisabled}
-                  onMouseDown={keepFocus}
-                  onClick={onPrimary}
-                >
-                  {primaryStops ? (
-                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                      <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
-                    </svg>
-                  ) : sending ? (
-                    <svg className={css.sendingSpinner} viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
-                      <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                    </svg>
-                  ) : primaryRetries ? (
-                    <IconTriangleRightFillRegular size={16} className={css.continueIcon} />
-                  ) : (
-                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                      <path d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z" fill="currentColor" />
-                    </svg>
-                  )}
-                </button>
+                {renderComposerPrimary({
+                  label: primaryLabel, stop: primaryStops, retry: primaryRetries, sending,
+                  disabled: primaryDisabled, keepFocus, onClick: onPrimary,
+                })}
               </Tooltip>
             )}
           </div>
@@ -608,3 +573,52 @@ export const InputBar = memo(function InputBar({
     </div>
   )
 })
+
+/** Return a real button so Tooltip can attach its focus, pointer and ref bindings. */
+export function renderComposerPrimary({ label, disabled, stop, sending, retry, keepFocus, onClick }: {
+  label: string
+  disabled: boolean
+  stop: boolean
+  sending?: boolean
+  retry?: boolean
+  keepFocus: (event: MouseEvent<HTMLButtonElement>) => void
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className={css.primary}
+      aria-label={label}
+      aria-busy={sending}
+      data-sending={sending ? '' : undefined}
+      disabled={disabled}
+      onMouseDown={keepFocus}
+      onClick={onClick}
+    >
+      {stop ? (
+        <PrimaryIcon stop />
+      ) : sending ? (
+        <svg className={css.sendingSpinner} viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
+          <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      ) : retry ? (
+        <IconTriangleRightFillRegular size={16} className={css.continueIcon} />
+      ) : (
+        <PrimaryIcon />
+      )}
+    </button>
+  )
+}
+
+function PrimaryIcon({ stop }: { stop?: boolean }) {
+  return stop ? (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+      <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+      <path d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z" fill="currentColor" />
+    </svg>
+  )
+}

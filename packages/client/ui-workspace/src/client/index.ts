@@ -148,7 +148,9 @@ const NS = 'workspace'
  * `uiSession.sessionStatus` provides the `useSessionStatus` hook the browser rows render with, so the plugin unloads
  * and reloads with it.
  */
-export const inject = ['contextMenus',
+import { TextList } from './rows/TextList.tsx'
+const standalone = (globalThis as { __DSH_STANDALONE__?: boolean }).__DSH_STANDALONE__ === true
+export const inject = standalone ? ['slots', 'locale', 'textNavigation'] : ['contextMenus',
   'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
   'uiSession', 'uiSession.sessionStatus',
 ]
@@ -161,6 +163,14 @@ export const inject = ['contextMenus',
  * @param config - Host-synced navigation configuration.
  */
 export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConfig>): void {
+  if (standalone) {
+    ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: dictionaries')
+    ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
+      name: 'sidebar.workspaces', locale: NS,
+      inject: () => ({ hooks: { history: ctx.textNavigation.history }, actions: ctx.textNavigation.actions }),
+    }, TextList))
+    return
+  }
   const sessions = ctx.get('sessions') as ISessions
   const workspaces = ctx.get('workspaces') as IWorkspaces
   // One viewing-store instance, created here as ui-layout does for its layout

@@ -555,7 +555,8 @@ function detectBrowserLocale(locales: readonly LocaleDefinition[], languages?: r
 }
 
 /** Required services: slot registration plus the settings transport. */
-export const inject = ['slots', 'remote', 'configForms']
+const standalone = (globalThis as { __DSH_STANDALONE__?: boolean }).__DSH_STANDALONE__ === true
+export const inject = standalone ? ['slots'] : ['slots', 'remote', 'configForms']
 
 /**
  * Client plugin body: provide the locale service with base dictionaries and
@@ -578,7 +579,7 @@ export async function apply(ctx: ClientContext): Promise<void> {
     if (ctx.fiber.uid === null) return
     bootstrap = parseLocaleBootstrap(value)
   }
-  const host = ctx.configForms.get<LocaleSettings>(LOCALE_SETTINGS_NAMESPACE)
+  const host = standalone ? undefined : ctx.configForms.get<LocaleSettings>(LOCALE_SETTINGS_NAMESPACE)
   const locale = new LocaleRuntime(ctx, host, bootstrap)
   for (const [id, label] of [['ja', '日本語'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['ru', 'Русский'], ['pt', 'Português']] as const) {
     ctx.effect(() => locale.addLanguage({ id, label, fallback: 'en' }), `locale: ${id} language`)

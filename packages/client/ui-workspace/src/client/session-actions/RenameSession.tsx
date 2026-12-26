@@ -2,7 +2,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  SessionRenameDialogInjected, SessionRenameDialogProps, SessionRenameTarget,
+  SessionRenameDialogProps,
 } from '../contract/slots.ts'
 import css from '../rows/WorkspaceBrowser.module.css'
 
@@ -30,9 +30,9 @@ export function SessionRenameDialog({ useRenameRequest, settleSessionRename, ren
 }
 
 /** One request's dialog: the draft seeds from the request on mount; in-flight and error state die with it. */
-function RenameForm({ request, renameSession, onSettle, t }: {
-  request: SessionRenameTarget
-  renameSession: SessionRenameDialogInjected['renameSession']
+export function RenameForm<Id extends string>({ request, renameSession, onSettle, t }: {
+  request: { sessionId: Id; currentTitle: string }
+  renameSession: (id: Id, title: string) => Promise<unknown>
   onSettle: () => void
   t: SessionRenameDialogProps['t']
 }) {
