@@ -13,6 +13,8 @@ Desktop product events use the optional [product analytics service](../product-a
 
 The dsh web client sidebar lets users recognize the active build, start a new session, collapse navigation to a 56px rail, browse Workspaces and Sessions, and open Settings. It preserves a bottom-pinned Settings entry and hides idle scrollbars without moving browser rows. New Session uses an explicitly selected Workspace, then the current Session's Workspace, then the most recently active Workspace; if none exists, it opens a blank New Session page. Deployments can replace the brand mark or name while retaining the navigation controls and rail geometry.
 
+In compact builds, register an inline `sidebar.panel.row` list entry with the same panel id to supply expanded navigation. The row receives the label, active state and selection callback. The collapsed rail keeps the original icon.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)

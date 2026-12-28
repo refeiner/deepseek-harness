@@ -916,3 +916,27 @@
     transition-duration: 0s;
   }
 }
+
+/* Compact panel spacing keeps the native sidebar order. */
+.compact {
+  --dsh-sidebar-inline-padding: 16px;
+  --dsh-sidebar-paint-inset: 0px;
+  --dsh-sidebar-label-gap: 11px;
+}
+
+.compact .brandIdentity { gap: 10px; }
+.compact .panelList { gap: 3px; margin-bottom: 12px; }
+.compact .panelEntry, .compact .panelRow { border-radius: 8px; }
+.compact .panelRow { min-height: 36px; padding-inline-start: 10px; }
+.compact .panelEntryActive { background-color: transparent; }
+.compact .panelEntryActive .panelRow {
+  color: var(--dsw-alias-brand-primary);
+  background-color: var(--dsw-alias-interactive-bg-hover);
+}
+
+.compact .panelUnpin { right: 36px; top: 4px; }
+.compact .newSessionRow { margin-inline: 0; }
+.compact .newSession { height: 36px; border-radius: 8px; }
+@media (max-width: 900px), (pointer: coarse) {
+  .compact .panelRow, .compact .newSession { min-height: 44px; }
+}

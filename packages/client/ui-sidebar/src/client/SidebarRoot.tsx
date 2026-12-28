@@ -48,8 +48,11 @@ function localBuildVersion(): string | undefined {
     + (process.env.DSH_CLIENT_GIT_DIRTY === 'true' ? '-dirty' : '')
 }
 
+const compact = process.env.DSH_CLIENT_COMPACT_SIDEBAR === '1'
+
 type PanelRowProps =
-  Pick<SidebarPanelMetadata, 'id' | 'label'>
+  PropsRenderSlots<'sidebar.panel.row'>
+  & Pick<SidebarPanelMetadata, 'id' | 'label'>
   & Pick<SidebarSectionOwnerProps, 'wide'>
   & Pick<PropsRuntime<'sidebar'>, 'usePanelInfo'>
   & Pick<InjectFace<SidebarRootInjected>, 'selectPanel' | 'trackEntryClick' | 'setPinned'>
@@ -64,36 +67,40 @@ function officialEntry(id: string): 'plugin' | 'cron' | undefined {
 
 /** Each panel row subscribes only to its own selection state. */
 function PanelRow({
-  id, label, wide, unpinLabel, unpinTooltip, canUnpin, usePanelInfo, selectPanel, setPinned, trackEntryClick, renderFactorySlot,
+  id, label, wide, unpinLabel, unpinTooltip, canUnpin, usePanelInfo, selectPanel, setPinned, trackEntryClick, renderSlot, renderFactorySlot,
 }: PanelRowProps) {
   const active = usePanelInfo(info => info.activePanelId === id)
   const trailing = useId()
+  const select = () => {
+    const entry = officialEntry(id)
+    if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar' })
+    selectPanel(id)
+  }
+  const launcher = (
+    <Tooltip label={label} delayMs={500} disabled={wide}>
+      <button
+        type="button"
+        className={css.panelRow}
+        aria-label={label}
+        aria-describedby={trailing}
+        aria-current={active ? 'page' : undefined}
+        onClick={select}
+      >
+        <span className={css.panelGlyph} aria-hidden="true">
+          {renderFactorySlot('sidebar.panel.icon', { id, size: wide ? 16 : 18, active })}
+        </span>
+        {wide && (
+          <span className={clsx(css.panelTitle, css.wide)}>
+            {label}
+          </span>
+        )}
+        <span id={trailing} className={css.panelTrailing}>{renderFactorySlot('sidebar.panel.trailing', { id, wide, active })}</span>
+      </button>
+    </Tooltip>
+  )
   return (
     <div className={clsx(css.panelEntry, wide && css.panelEntryWide, active && css.panelEntryActive)}>
-      <Tooltip label={label} delayMs={500} disabled={wide}>
-        <button
-          type="button"
-          className={css.panelRow}
-          aria-label={label}
-          aria-describedby={trailing}
-          aria-current={active ? 'page' : undefined}
-          onClick={() => {
-            const entry = officialEntry(id)
-            if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar' })
-            selectPanel(id)
-          }}
-        >
-          <span className={css.panelGlyph} aria-hidden="true">
-            {renderFactorySlot('sidebar.panel.icon', { id, size: wide ? 16 : 18, active })}
-          </span>
-          {wide && (
-            <span className={clsx(css.panelTitle, css.wide)}>
-              {label}
-            </span>
-          )}
-          <span id={trailing} className={css.panelTrailing}>{renderFactorySlot('sidebar.panel.trailing', { id, wide, active })}</span>
-        </button>
-      </Tooltip>
+      {wide && compact ? renderSlot('sidebar.panel.row', { label, active, select }, { only: id, fallback: launcher }) : launcher}
       {wide && canUnpin && <Tooltip label={unpinTooltip} side="bottom" align="end" delayMs={500} portal>
         <button type="button" className={css.panelUnpin} aria-label={unpinLabel} onClick={(event) => {
           // Unpin is rendered only while this navigation also renders More.
@@ -294,7 +301,7 @@ export function SidebarRoot({
       aria-label={drawer ? t('navigation.label') : undefined}
       tabIndex={drawer ? -1 : undefined}
       className={clsx(
-        css.root, !wide && css.collapsed, !wide && animateRail.current && css.railIn,
+        css.root, compact && wide && css.compact, !wide && css.collapsed, !wide && animateRail.current && css.railIn,
         !drawer && collapsed && wide && css.fading, !pointerInside && css.quietBars,
       )}
       style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
@@ -407,6 +414,7 @@ export function SidebarRoot({
                   usePanelInfo={usePanelInfo}
                   selectPanel={selectPanel}
                   trackEntryClick={trackEntryClick}
+                  renderSlot={renderSlot}
                   renderFactorySlot={renderFactorySlot}
                 />
               ))}

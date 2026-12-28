@@ -59,6 +59,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * `aria-hidden`, and it holds no interactive elements.
      */
     'sidebar.panellist.trailing': { kind: 'list'; scope: 'root'; inline: true; owner: SidebarPanelTrailingOwnerProps }
+    /** Optional expanded launcher with subnavigation, dispatched by registered panel id. */
+    'sidebar.panel.row': {
+      kind: 'list'
+      scope: 'root'
+      inline: true
+      owner: { label: string; active: boolean; select: () => void }
+    }
     /** Rows of the panel list's More menu; the sidebar shows More only while this list has registrations. */
     'sidebar.panellist.actions': { kind: 'list'; scope: 'root'; owner: SidebarPanelActionsOwnerProps }
     /**
@@ -273,6 +280,7 @@ export type SidebarRootComponentProps =
     | 'sidebar.brand.mark'
     | 'sidebar.brand.name'
     | 'sidebar.toggle.badge'
+    | 'sidebar.panel.row'
     | 'sidebar.panellist.actions'
     | 'sidebar.workspaces'
     | 'sidebar.settings'

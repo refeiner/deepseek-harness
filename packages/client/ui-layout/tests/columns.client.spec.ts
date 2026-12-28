@@ -63,11 +63,11 @@ it('opts into compact defaults without squeezing a dragged width or changing the
   vi.resetModules()
   try {
     const layout = await import('../src/client/columns.ts')
-    expect(layout.SIDEBAR_DRAWER_MIN).toBe(232)
-    expect(layout.SIDEBAR_DRAWER_BREAKPOINT).toBe(1001)
-    expect(layout.SIDEBAR_AUTO_COLLAPSE).toBe(1001)
-    expect(layout.computeColumns(1151, layout.SIDEBAR_DEFAULT, 0).sidebar).toBe(194)
-    expect(layout.computeColumns(1024, layout.SIDEBAR_DEFAULT, 0).sidebar).toBe(160)
+    expect(layout.SIDEBAR_DRAWER_MIN).toBe(300)
+    expect(layout.SIDEBAR_DRAWER_BREAKPOINT).toBe(901)
+    expect(layout.SIDEBAR_AUTO_COLLAPSE).toBe(901)
+    expect(layout.computeColumns(1151, layout.SIDEBAR_DEFAULT, 0).sidebar).toBe(248)
+    expect(layout.computeColumns(1024, layout.SIDEBAR_DEFAULT, 0).sidebar).toBe(248)
     expect(layout.computeColumns(1024, 240, 500)).toEqual({ sidebar: 240, center: 400, rightbar: 384 })
     expect(layout.computeColumns(834, 0, 0, 0).center).toBe(834)
   } finally {
