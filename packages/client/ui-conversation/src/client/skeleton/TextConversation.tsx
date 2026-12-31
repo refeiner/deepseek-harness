@@ -43,7 +43,9 @@ declare module '@deepseek-ai/cordis' {
 }
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
+    /** Register a control above the composer for a temporary text conversation. It receives no owner data. */
     'conversation.text.accessory': { kind: 'single'; scope: 'root'; owner: {} }
+    /** Render the supplied text messages and running state. Offer regeneration only when the owner passes the action. */
     'conversation.text.messages': {
       kind: 'single'
       scope: 'root'
@@ -52,7 +54,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 type Props = PropsRuntime<'main'> & PropsLocale<'conversation'>
-  & PropsRenderSlots<'conversation.hero.brand.mark' | 'conversation.text.messages' | 'conversation.text.accessory'>
+  & PropsRenderSlots<'conversation.hero.brand.mark' | 'conversation.hero.headline' | 'conversation.text.messages' | 'conversation.text.accessory'>
   & InjectFace<{ hooks: { text: TextProvider['state'] }; actions: TextProvider['actions'] }>
 
 function TextComposer({ draft, running, actions, hero, t, useMobile }: Pick<Props, 'actions' | 't' | 'useMobile'> & Pick<TextState, 'draft' | 'running'> & { hero: boolean }) {

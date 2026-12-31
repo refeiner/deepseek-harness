@@ -1,12 +1,7 @@
 /**
- * Settings shell and ownerless-copy plugin, browser half: renders the
- * `sidebar.settings` occupant — panel chrome, section navigation, and the
- * onboarding stage — and registers everything on the Settings pages that
- * belongs to no single feature: the trigger/header chrome content,
- * local-document action, General section, `settings` dictionaries, and the
- * Host release change confirmation.
- * Feature-owned rows and sections stay with their features.
- * Export discipline: packages/client/AGENTS.md.
+ * Owns Settings navigation, onboarding, shared actions and General settings. Feature plugins supply their
+ * own rows and sections.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the remoteAccess service merge (ctx.remoteAccess).
@@ -63,25 +58,30 @@ export type { SettingsDocumentState } from './settings-document-store.ts'
 export { SettingsDocumentStore } from './settings-document-store.ts'
 export type { SettingsKey } from './locales.ts'
 
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    /** Navigation to registered sections of the native Settings shell. */
-    settingsNavigation: {
-      /**
-       * Open one registered section without changing its configuration.
-       * @param id - settings.section entry identifier.
-       * @returns false if the section is absent; otherwise opens it and returns true.
-       */
-      openSection(id: string): boolean
-    }
-  }
-}
-
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Shell chrome + shell-owned General section copy. */
     settings: SettingsKey
   }
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Cross-plugin navigation into the Settings dialog; present while the dialog's host has access. */
+    settingsNavigation: {
+      /**
+       * Open the Settings dialog on a section. An unknown section opens the dialog on its default section.
+       * @param target - Section to show.
+       */
+      open(target: SettingsTarget): void
+    }
+  }
+}
+
+/** A Settings section another plugin can open. */
+export interface SettingsTarget {
+  /** `settings.section` entry id, such as `browser`. */
+  readonly section: string
 }
 
 /** Dictionary namespace owned by this plugin (shell chrome + General copy). */
@@ -93,7 +93,7 @@ const NS = 'settings'
  * constrained; registrations depend on their slots through `slots.inject()`.
  */
 const standalone = (globalThis as { __DSH_STANDALONE__?: boolean }).__DSH_STANDALONE__ === true
-export const inject = standalone ? ['slots', 'locale', 'shortcuts', 'modules'] : ['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'modules', 'remoteAccess']
+export const inject = standalone ? ['slots', 'locale', 'shortcuts', 'modules'] : ['slots', 'locale', 'connection', 'remote', 'remote:settings', 'configForms', 'shortcuts', 'modules', 'remoteAccess']
 
 /**
  * Register the `settings` dictionaries, the chrome content, and the General
@@ -101,14 +101,6 @@ export const inject = standalone ? ['slots', 'locale', 'shortcuts', 'modules'] :
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
-  let sectionNavigation: { openSection: (id: string) => void } | null = null
-  ctx.effect(() => ctx.reflect.provide('settingsNavigation', {
-    openSection: (id: string) => {
-      if (!sectionNavigation || !ctx.slots.entries('settings.section').some(entry => entry.options.id === id)) return false
-      sectionNavigation.openSection(id)
-      return true
-    },
-  }), 'ui-settings-general: section navigation')
   if (!standalone) ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
     name: 'settings.general.group.display.item', id: 'developer-tools', order: 15, locale: NS,
     inject: (): DeveloperToolsRowInjected => ({
@@ -280,8 +272,6 @@ export function apply(ctx: ClientContext): void {
       const shellHandle = createSettingsShellStore()
       const shellInstance = shellHandle.create()
       const shellStore: typeof shellHandle = { ...shellHandle, create: () => shellInstance }
-      const navigation = { openSection: (id: string) => { shellInstance.actions.openSection(id) } }
-      sectionNavigation = navigation
       const disposeCommand = ctx.shortcuts.register({
         id: 'settings.open' as ShortcutCommandId, label: () => t('shortcut.open'), aliases: ['settings', 'preferences'],
         defaults: {
@@ -301,6 +291,9 @@ export function apply(ctx: ClientContext): void {
         },
       })
 
+      const disposeNavigation = ctx.reflect.provide('settingsNavigation', {
+        open: (target: SettingsTarget) => { shellInstance.actions.openSection(target.section) },
+      })
       const disposeSlot = ctx.slots.register({
         name: 'sidebar.settings',
         locale: NS,
@@ -317,7 +310,7 @@ export function apply(ctx: ClientContext): void {
         },
         inject: shellInjected,
       }, SettingsRoot)
-      return () => { if (sectionNavigation === navigation) sectionNavigation = null; disposeCommand(); disposeSlot() }
+      return () => { disposeCommand(); void disposeNavigation(); disposeSlot() }
     })
   if (standalone) registerShell()
   else ctx.remoteAccess.whenAccess('settings/describe', registerShell)
