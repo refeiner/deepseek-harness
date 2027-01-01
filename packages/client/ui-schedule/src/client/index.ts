@@ -44,6 +44,29 @@ const MANAGER_NS = 'schedule.manager'
 const PANEL_ID = 'schedules' as MainPanelId
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotMap {
+    /** Additional actions on the task catalog. */
+    'schedule.manager.catalog': {
+      kind: 'hoc'
+      scope: 'root'
+      owner: {
+        search: string
+        statusFilter: 'all' | 'active' | 'paused' | 'ended'
+        count: number
+        renderList: (extra: React.ReactNode, includeNative: boolean) => React.ReactNode
+      }
+    }
+    /** Additional destinations for a new draft. The native session target stays private. */
+    'schedule.manager.destination': {
+      kind: 'hoc'
+      scope: 'root'
+      owner: {
+        ready: boolean
+        getDraft: () => { title: string; prompt: string; timing: ReturnType<typeof import('./editor-timing.ts').timingFromDraft> }
+        onDone: () => void
+      }
+    }
+  }
   interface LocaleNamespaceMap {
     /** Active Schedule catalog copy. */
     'schedule.catalog': ScheduleCatalogKey
@@ -200,6 +223,10 @@ export function apply(ctx: ClientContext): void {
     yield ctx.slots.inject('main', () => ctx.slots.register({
       name: 'main',
       key: PANEL_ID,
+      children: {
+        'schedule.manager.catalog': { kind: 'hoc', scope: 'root' },
+        'schedule.manager.destination': { kind: 'hoc', scope: 'root' },
+      },
       locale: MANAGER_NS,
       store: createEditorStore(),
       inject: (): TaskManagerInjected => ({

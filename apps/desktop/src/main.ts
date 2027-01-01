@@ -1,6 +1,6 @@
 /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
 
-import { ProductSession } from './product-session.ts'
+import { packagedProductOrigin, productHostHome, ProductSession } from './product-session.ts'
 import { installFileActions } from './file-actions.ts'
 import { configurationFailure, channelSaveFailure, configurationMessage } from './update-configuration.ts'
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-ai/dsh-client-ui-settings-general/types'
@@ -121,12 +121,13 @@ function quitWithoutConfirmation(): void {
   skipQuitConfirmation = true
   app.quit()
 }
+let installedHome: string | undefined
 const recovery = new DesktopFatalRecovery({
   messages: () => currentDesktopLocale().messages,
   show: options => dialog.showMessageBox(options),
   stop: () => { shuttingDown = true; return stopForRecovery() },
   disablePlugins: async () => {
-    const manager = new DesktopProjectManager(resolveDesktopPaths(), runtimeResources())
+    const manager = new DesktopProjectManager(resolveDesktopPaths(installedHome), runtimeResources())
     const backupPath = await manager.disableAllPlugins()
     console.info('Desktop profile recovery completed:', { profilePatchBackup: backupPath ?? null, homePatch: 'unchanged' })
   },
@@ -430,8 +431,11 @@ async function main(): Promise<void> {
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
   const updateJournal = journalDirectory === undefined ? undefined : new DesktopUpdateJournal(journalDirectory, app.getVersion())
   const resources = runtimeResources()
-  const paths = resolveDesktopPaths()
   const development = !app.isPackaged
+  const packagedOrigin = !development && process.env.DSH_CLIENT_BUILD_PROFILE === 're-vash'
+    ? packagedProductOrigin(manifest) : undefined
+  if (packagedOrigin) installedHome = productHostHome(app.getPath('userData'), packagedOrigin)
+  const paths = resolveDesktopPaths(installedHome)
   const primaryRuntime = development
     ? developmentPrimaryRuntime()
     : join(process.resourcesPath, 'runtime', 'primary-runtime')
@@ -448,7 +452,15 @@ async function main(): Promise<void> {
     return result.environment
   })
   let hostEnvironment: NodeJS.ProcessEnv = process.env
-  const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }
+  const prepareHostEnvironment = async (): Promise<void> => {
+    hostEnvironment = await loginShell
+    if (packagedOrigin && installedHome) {
+      hostEnvironment = { ...hostEnvironment, DSH_HOME: installedHome, RE_VASH_PLATFORM_URL: packagedOrigin }
+      delete hostEnvironment.RE_VASH_PRODUCT_PATCH
+      delete hostEnvironment.RE_VASH_RUNTIME_USER_ID
+      delete hostEnvironment.RE_VASH_RUNTIME_REF
+    }
+  }
   let quitting = false
   let startup: Promise<void> | undefined
   let workspaceRecovery: Promise<void> | undefined
@@ -878,9 +890,12 @@ async function main(): Promise<void> {
   })
 
   const productSession = process.env.DSH_CLIENT_BUILD_PROFILE === 're-vash'
-    ? new ProductSession(join(app.getPath('userData'), 're-vash-session.json'), new URL(process.env.RE_VASH_PLATFORM_URL ?? 'http://127.0.0.1:3701').origin) : undefined
+    ? new ProductSession(join(app.getPath('userData'), 're-vash-session.json'),
+      packagedOrigin ?? new URL(process.env.RE_VASH_PLATFORM_URL ?? 'http://127.0.0.1:3701').origin) : undefined
   await productSession?.load()
 
+  // Only a successful local owner check can release the installed session to native streams.
+  let verifiedCookie: string | undefined
   protocol.handle(SCHEME, (request) => {
     const url = new URL(request.url)
     // Shell-owned documents live in the application bundle and never pass through the Host.
@@ -894,7 +909,18 @@ async function main(): Promise<void> {
       if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) {
         return Promise.resolve(new Response(null, { status: 503 }))
       }
-      return forwardWebRequest(request, hostUrl, hostCookie, productSession)
+      const response = forwardWebRequest(request, hostUrl, hostCookie, productSession)
+      if (packagedOrigin && request.method === 'GET' && url.pathname === '/product/api/me') {
+        const sent = productSession?.cookie()
+        return response.then((result) => {
+          if (sent === productSession?.cookie()) {
+            if (result.ok) verifiedCookie = sent
+            else if (result.status === 401 || result.status === 403) verifiedCookie = undefined
+          }
+          return result
+        })
+      }
+      return response
     }
     return Promise.resolve(new Response(null, { status: 404 }))
   })
@@ -940,8 +966,12 @@ async function main(): Promise<void> {
     const requested = new URL(details.url)
     if (requested.host !== target.host || requested.protocol !== (target.protocol === 'https:' ? 'wss:' : 'ws:')) { callback({}); return }
     const headers = Object.fromEntries(Object.entries(details.requestHeaders).map(([name, value]) => [name.toLowerCase(), value]))
-    if (headers.origin !== 'dsh-app://app') { callback({ cancel: true }); return }
-    callback({ requestHeaders: { ...headers, origin: target.origin, cookie: [hostCookie, productSession?.cookie()].filter(Boolean).join('; '), 'sec-fetch-site': 'same-origin' } })
+    const credential = productSession?.cookie()
+    if (headers.origin !== 'dsh-app://app' || (packagedOrigin && (!credential || verifiedCookie !== credential))) {
+      callback({ cancel: true })
+      return
+    }
+    callback({ requestHeaders: { ...headers, origin: target.origin, cookie: [hostCookie, credential].filter(Boolean).join('; '), 'sec-fetch-site': 'same-origin' } })
   })
 
   const assertMainApplication = (event: IpcMainInvokeEvent): BrowserWindow => {

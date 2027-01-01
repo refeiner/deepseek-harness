@@ -64,7 +64,7 @@ Desktop Host 的 Platform API 请求与更新策略请求用相同的 Platform �
 
 ## 产品组合
 
-设置 `DSH_CLIENT_BUILD_PROFILE=re-vash` 后，桌面壳直接进入产品登录，应用资源由 `RE_VASH_BRAND_ASSETS` 提供。`RE_VASH_PRODUCT_DIST` 把自包含插件及可搬运 profile 装入打包运行时；开发时由 `RE_VASH_PRODUCT_PATCH` 选择工作区 profile。产品会话 Cookie 保存在 userData 下的主进程文件，绑定 `RE_VASH_PLATFORM_URL` 并遵循服务端到期时间。HTTP 转发与 WebSocket 请求头把该会话同启动载体 Cookie 一并传递；退出清除保存值。普通 Harness 组合保留原有账号欢迎流程与资源。
+设置 `DSH_CLIENT_BUILD_PROFILE=re-vash` 后，桌面壳直接进入产品登录，应用资源由 `RE_VASH_BRAND_ASSETS` 提供。开发时通过 `RE_VASH_PRODUCT_PATCH` 选择工作区 profile，运行时读取 `RE_VASH_PLATFORM_URL`。打包时从 `RE_VASH_PRODUCT_DIST` 复制插件和 profile，并将 `RE_VASH_PLATFORM_URL` 指定的 HTTPS 来源写入 `reVashPlatformUrl`。即使登录 Shell 设置了其他地址，安装后的主进程和 Host 也使用包内来源。来源缺失或无效时停止启动。安装版在 `userData/host/<来源摘要>` 下保存 Host 配置、锁和账号绑定，通过已有的 `DSH_HOME` 指定子进程目录，保留原来的默认目录。Host 核对当前会话与工作区归属后，桌面壳才允许原生 WebSocket 握手。主进程将会话 Cookie 保存在 userData 下，直至退出登录或到期，HTTP 和 WebSocket 请求同时携带该 Cookie 和启动凭据。普通 Harness 保留原有欢迎流程与资源。
 
 产品登录使用操作系统语言初始化，不读取受保护的 Host 设置。登录后，客户端语言服务通过已认证的设置订阅采用保存的语言偏好。原生语言 IPC 仅接受应用自有主 frame；业务 API 与流仍要求认证。
 

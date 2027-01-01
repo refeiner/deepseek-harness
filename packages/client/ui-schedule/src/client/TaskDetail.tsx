@@ -18,6 +18,7 @@ import type { CatalogDeleteOutcome, CatalogSnapshot } from './catalog-source.ts'
 import { TaskEditorFields, draftTarget, newTaskDraft, projectChoices, reapplyTaskDraft, taskDraft, taskDraftIssue, taskDraftPatch } from './TaskEditorFields.tsx'
 import type { TaskEditorDraft } from './TaskEditorFields.tsx'
 import type { TaskEditorStoreProps } from './editor-store.ts'
+import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { timingFromDraft } from './editor-timing.ts'
 import { formatAvailableAt, nextRunParts, recordTimeZone } from './schedule-format.ts'
 import { sessionLinkState, type SessionLinkState } from './session-link.ts'
@@ -116,7 +117,7 @@ type TaskDetailCommonProps = TaskDetailInjected
   }
 
 /** New and existing tasks use the same editable page; only submission and saved-task actions differ. */
-export type TaskDetailProps = TaskDetailCommonProps & ({
+export type TaskDetailProps = TaskDetailCommonProps & Partial<PropsRenderSlots<'schedule.manager.destination'>> & ({
   readonly task: ScheduleCatalogEntry
   readonly authoritative: boolean
   readonly onCreateTask?: never
@@ -343,6 +344,9 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
     onOpenSession(linkedId)
   }, [linkedId, onOpenSession])
   const submit = useCallback((): void => { void save() }, [save])
+  const submitButton = <Button variant="primary" disabled={busy || !dirty || !valid || failure === 'host.conflict'
+    || task !== undefined && (!props.authoritative || executionActive)}
+  onClick={submit}>{t(saving ? task === undefined ? 'host.creating' : 'rule.saving' : task === undefined ? 'host.create' : 'rule.save')}</Button>
   const confirmDelete = useCallback((): void => {
     /* v8 ignore next -- the confirmation opens only while a task is shown */
     if (task === undefined) return
@@ -455,9 +459,11 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
         <span className={css.saveNotice}>{dirty ? t('rule.unsaved') : ''}</span>
         <Button disabled={nativeHold || task !== undefined && !dirty && failure === null} aria-disabled={actionHold || undefined}
           onClick={cancelEdits}>{t(task === undefined ? 'host.cancelCreate' : 'rule.cancel')}</Button>
-        <Button variant="primary" disabled={busy || !dirty || !valid || failure === 'host.conflict'
-          || task !== undefined && (!props.authoritative || executionActive)}
-        onClick={submit}>{t(saving ? task === undefined ? 'host.creating' : 'rule.saving' : task === undefined ? 'host.create' : 'rule.save')}</Button>
+        {task === undefined && props.renderSlot ? props.renderSlot('schedule.manager.destination', {
+          ready: !busy && dirty && valid,
+          getDraft: () => ({ title: draft.title.trim(), prompt: draft.prompt.trim(), timing: timingFromDraft(draft, true) }),
+          onDone: cancelEdits,
+        }, { children: submitButton }) : submitButton}
       </footer>}
     </aside>
     {task !== undefined && <Modal open={confirmId === task.id}

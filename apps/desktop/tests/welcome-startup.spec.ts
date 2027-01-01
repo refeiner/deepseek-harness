@@ -11,6 +11,13 @@ import type { WelcomeOperations } from '../src/welcome-api.ts'
 import { DESKTOP_IPC } from '../src/ipc.ts'
 
 const state = vi.hoisted(() => ({
+  packaged: false,
+  hostEnvironment: vi.fn<(address?: string, patch?: string, home?: string, user?: string) => void>(),
+  paths: vi.fn((_home?: string) => ({ profile: '/profile' })),
+  request: vi.fn(),
+  socket: vi.fn(),
+  credential: '',
+  sessionOrigin: vi.fn<(origin: string) => void>(),
   appListeners: new Map<string, (...args: unknown[]) => void>(),
   dialogLocale: undefined as (() => DesktopLocale) | undefined,
   beforeRead: vi.fn(async () => {}),
@@ -57,7 +64,7 @@ vi.mock('../src/crash-report.ts', async importOriginal => ({
 vi.mock('electron', () => ({
   clipboard: { writeText: state.copy },
   app: {
-    isPackaged: false,
+    get isPackaged() { return state.packaged },
     name: 'Harness',
     requestSingleInstanceLock: () => true,
     setAsDefaultProtocolClient: vi.fn(),
@@ -100,9 +107,9 @@ vi.mock('electron', () => ({
   nativeTheme: state.nativeTheme,
   session: { defaultSession: {
     on: vi.fn(), cookies: {},
-    setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn(), webRequest: { onBeforeSendHeaders: vi.fn() },
+    setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn(), webRequest: { onBeforeSendHeaders: state.socket },
   } },
-  protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
+  protocol: { registerSchemesAsPrivileged: vi.fn(), handle: state.request },
   ipcMain: {
     handle: (name: string, callback: (...args: unknown[]) => unknown) => { state.handlers.set(name, callback) },
     on: (name: string, callback: (...args: unknown[]) => void) => { state.listeners.set(name, callback) },
@@ -114,7 +121,7 @@ vi.mock('electron', () => ({
 // The Windows tray relabels through Menu as well; keep the menu call counts below platform-neutral.
 vi.mock('../src/tray.ts', () => ({ DesktopTray: class { relabel() {} dispose() {} } }))
 
-vi.mock('../src/paths.ts', () => ({ resolveDesktopPaths: () => ({ profile: '/profile' }) }))
+vi.mock('../src/paths.ts', () => ({ resolveDesktopPaths: state.paths }))
 vi.mock('../src/settings.ts', () => ({ readDesktopSettings: () => ({ linuxTrayEnabled: false, updates: { allowTestAuthPopupWindow: false } }) }))
 vi.mock('../src/login-shell-environment.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/login-shell-environment.ts')>(),
@@ -126,6 +133,12 @@ vi.mock('../src/project-manager.ts', () => ({ DesktopProjectManager: class {
 } }))
 vi.mock('../src/host-process.ts', () => ({
   DesktopHostProcess: class {
+    constructor(_node: string, _runtime: string, _project: string, { environment }: { environment: NodeJS.ProcessEnv }) {
+      state.hostEnvironment(
+        environment.RE_VASH_PLATFORM_URL, environment.RE_VASH_PRODUCT_PATCH,
+        environment.DSH_HOME, environment.RE_VASH_RUNTIME_USER_ID,
+      )
+    }
     start = state.startHost
     stop = state.stopHost
     fetch() {
@@ -158,12 +171,16 @@ vi.mock('../src/welcome-backend.ts', () => ({
 }))
 vi.mock('node:fs/promises', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs/promises')>(),
-  readFile: vi.fn(async () => '{}'),
+  readFile: vi.fn(async () => state.packaged ? '{"reVashPlatformUrl":"https://installed.example:48433"}' : '{}'),
 }))
-vi.mock('../src/product-session.ts', () => ({ ProductSession: class {
-  async load() {}
-  cookie() { return '' }
-} }))
+vi.mock('../src/product-session.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/product-session.ts')>(),
+  ProductSession: class {
+    constructor(_file: string, origin: string) { state.sessionOrigin(origin) }
+    async load() {}
+    cookie() { return state.credential }
+  },
+}))
 vi.mock('../src/update-dialog.ts', () => ({ DesktopUpdateDialog: class {
   constructor(_preload: string, locale: () => DesktopLocale) { state.dialogLocale = locale }
   dispose() {}
@@ -186,6 +203,8 @@ vi.mock('../src/welcome-window.ts', () => ({
 }))
 
 afterEach(() => {
+  state.credential = ''
+  state.packaged = false
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.unstubAllEnvs()
@@ -193,18 +212,55 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('boots product locale without protected settings and rejects foreign frames', async () => {
+it.each([false, true])('boots product locale and shares the correct session origin (packaged=%s)', async (packaged) => {
   vi.resetModules()
   vi.clearAllMocks()
   vi.useFakeTimers()
   vi.stubEnv('DSH_CLIENT_BUILD_PROFILE', 're-vash')
+  vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
+  state.packaged = packaged
+  vi.stubEnv('RE_VASH_PLATFORM_URL', 'http://127.0.0.1:3701')
+  vi.stubEnv('RE_VASH_PRODUCT_PATCH', '/workspace/product.patch.yml')
+  vi.stubEnv('DSH_HOME', '/previous-home')
+  vi.stubEnv('RE_VASH_RUNTIME_USER_ID', 'development-user')
+  if (packaged) vi.stubGlobal('process', { ...process, resourcesPath: '/app/Resources' })
   vi.stubEnv('DSH_DESKTOP_DEV_PROJECT_DIR', '/development-profile')
   vi.stubEnv('DSH_DESKTOP_PRIMARY_RUNTIME_DIR', '/runtime/primary-runtime')
   vi.stubEnv('DSH_DESKTOP_OPEN_DEVTOOLS', '0')
   vi.stubEnv('DSH_DESKTOP_MANDATORY_UPDATE_CONFIG', undefined)
   state.readLocalePreference.mockRejectedValueOnce(new Error('HTTP 401'))
   await import('../src/main.ts')
-  await vi.waitFor(() => { expect(state.loadWorkspace).toHaveBeenCalled() })
+  await vi.waitFor(() => { expect(state.startHost).toHaveBeenCalled() })
+  expect(state.loadWorkspace).toHaveBeenCalled()
+  const origin = packaged ? 'https://installed.example:48433' : 'http://127.0.0.1:3701'
+  expect(state.sessionOrigin).toHaveBeenCalledWith(origin)
+  const home = state.paths.mock.calls[0]?.[0]
+  if (packaged) expect(home).toMatch(/^\/desktop-user-data\/host\/[a-f0-9]{24}$/)
+  else expect(home).toBeUndefined()
+  expect(state.hostEnvironment).toHaveBeenCalledWith(origin, packaged ? undefined : '/workspace/product.patch.yml',
+    packaged ? home : '/previous-home', packaged ? undefined : 'development-user')
+  expect(process.env.DSH_HOME).toBe('/previous-home')
+  if (packaged) {
+    const { forwardWebRequest } = await import('../src/web-document.ts')
+    const request = state.request.mock.calls[0]![1] as (request: Request) => Promise<Response>
+    const handshake = () => {
+      const callback = vi.fn()
+      state.socket.mock.calls[0]![1]({ url: 'ws://127.0.0.1:3080/events', requestHeaders: { origin: 'dsh-app://app' } }, callback)
+      return callback.mock.calls[0]?.[0]
+    }
+    const probe = async (status: number) => {
+      vi.mocked(forwardWebRequest).mockResolvedValueOnce(new Response('{}', { status }))
+      await request(new Request('dsh-app://app/product/api/me'))
+    }
+    expect(handshake()).toEqual({ cancel: true })
+    state.credential = 'revash_session=fixture'
+    await probe(403)
+    expect(handshake()).toEqual({ cancel: true })
+    await probe(200)
+    expect(handshake().requestHeaders.cookie).toBe('dsh-desktop-session=fixture; revash_session=fixture')
+    await probe(401)
+    expect(handshake()).toEqual({ cancel: true })
+  }
   const contents = state.contents!
   const bootstrap = state.handlers.get(DESKTOP_IPC.localeBootstrap)!
   expect(await bootstrap({ sender: contents, senderFrame: contents.mainFrame }))

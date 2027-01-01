@@ -1,7 +1,30 @@
 /** Main-process storage for the product session; the session file is never exposed to renderer code. */
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { dirname, join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+
+/**
+ * Keep installed Hosts separate from development and other business servers.
+ * @param userData Application-owned Electron data directory.
+ * @param origin Validated platform origin, including any non-default port.
+ * @returns A stable home for the profile, owner, sessions and native settings.
+ */
+export function productHostHome(userData: string, origin: string): string {
+  return join(userData, 'host', createHash('sha256').update(origin).digest('hex').slice(0, 24))
+}
+
+/**
+ * Resolve the installed product's session origin before starting its Host.
+ * @param manifest Bundled application manifest.
+ * @returns The canonical HTTPS origin shared by the shell and its Host.
+ */
+export function packagedProductOrigin(manifest: unknown): string {
+  const value = typeof manifest === 'object' && manifest !== null && 'reVashPlatformUrl' in manifest
+    ? manifest.reVashPlatformUrl : undefined
+  const url = typeof value === 'string' ? URL.parse(value) : null
+  if (url?.protocol !== 'https:' || url.origin !== value) throw new Error('Invalid packaged product origin')
+  return url.origin
+}
 
 interface SavedSession { origin: string; value: string; expiresAt: number }
 /** Persists one product session for this application and configured platform origin. */

@@ -59,6 +59,10 @@ export function createElectronBuilderConfig(
   const product = env.DSH_CLIENT_BUILD_PROFILE === 're-vash'
   const productAssets = env.RE_VASH_BRAND_ASSETS
   if (product && !productAssets) throw new Error('desktop package: RE_VASH_BRAND_ASSETS is required for RE-VASH')
+  const platform = product && env.RE_VASH_PLATFORM_URL ? URL.parse(env.RE_VASH_PLATFORM_URL) : null
+  if (product && (platform?.protocol !== 'https:' || platform.origin !== env.RE_VASH_PLATFORM_URL)) {
+    throw new Error('desktop package: RE-VASH requires a canonical HTTPS platform origin')
+  }
   const icon = (fallback, size = '512') => product ? join(productAssets, `icon-${size}.png`) : fileURLToPath(new URL(fallback, import.meta.url))
   const target = resolveDesktopBuildTarget(env, hostPlatform, hostArch)
   const { platform: resolvedPlatform, arch: resolvedArch } = desktopTargetPlatform(target)
@@ -124,7 +128,7 @@ export function createElectronBuilderConfig(
     protocols: [{ name: brand.name, schemes: ['dsh'] }],
     extraMetadata: {
       dshDesktopAppId: appId,
-      ...(product ? { name: 're-vash', reVashProduct: 're-vash' } : {}),
+      ...(platform ? { name: 're-vash', reVashProduct: 're-vash', reVashPlatformUrl: platform.origin } : {}),
       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
       ...buildVersion === productVersion ? {} : { version: buildVersion },

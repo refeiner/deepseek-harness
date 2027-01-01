@@ -1,6 +1,6 @@
 /** Cross-session retained reminders with local search and selection. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent, MouseEvent } from 'react'
+import type { ChangeEvent, MouseEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconClockOutlineRegular, IconCloseOutlineRegular, IconEllipsisOutlineRegular, IconPlusOutlineRegular,
@@ -10,6 +10,7 @@ import {
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ScheduleId, ScheduleCatalogEntry, ScheduleCreateRequest } from '@deepseek-ai/dsh-schedule/client'
+import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TaskCreateOutcome } from './TaskDetail.tsx'
 import type { TaskEditorStoreProps } from './editor-store.ts'
 import { taskNextRunAt, taskSessionId } from './task-record.ts'
@@ -55,6 +56,7 @@ export interface TaskManagerInjected extends TaskDetailInjected {
 
 /** Root-scoped task catalog props derived from the framework and injected actions. */
 export type TaskManagerPageProps = PropsRuntime<'main'>
+  & Partial<PropsRenderSlots<'schedule.manager.catalog' | 'schedule.manager.destination'>>
   & InjectFace<TaskManagerInjected>
   & TaskEditorStoreProps
   & PropsLocale<'schedule.manager'>
@@ -262,6 +264,24 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
     setTab('rule')
   }, [setTab])
 
+  const renderList = (extra: ReactNode, includeNative: boolean): ReactNode => <>
+    {!extra && includeNative && status === 'ready' && rows.length === 0 && <div className={css.empty} role="status">
+      <ScheduleEmptyIllustration className={css.emptyIllustration} />
+      <h2>{t(emptyTitle)}</h2>
+      <Button variant="outline" className={css.emptyAction} onClick={createFromEmptyState}>
+        {t('empty.action')}
+      </Button>
+    </div>}
+    {!extra && includeNative && showRecommendations && <ScheduleRecommendations t={t} onUse={onUseRecommendation} />}
+    <ul className={css.listRows} aria-label={t('list.label')} aria-busy={includeNative && status === 'loading'}>
+      {extra}
+      {includeNative && rows.map(record => (
+        <TaskRow key={record.id} record={record} selectedId={selectedId} detailId={detailId}
+          frequencyZone={frequencyZone} now={now} t={t} onSelect={selectRow} />
+      ))}
+    </ul>
+  </>
+
   return (
     <section
       className={clsx(css.page, (selected !== undefined || manualOpen) && css.hasDetails)}
@@ -363,25 +383,15 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
             </div>
             <div className={clsx(css.list, showRecommendations && css.listWithRecommendations)}>
               {selected === undefined && <CatalogFeedback status={status} populated={rows.length > 0} onRetry={onRetry} t={t} />}
-              {status === 'ready' && rows.length === 0 && <div className={css.empty} role="status">
-                <ScheduleEmptyIllustration className={css.emptyIllustration} />
-                <h2>{t(emptyTitle)}</h2>
-                <Button variant="outline" className={css.emptyAction} onClick={createFromEmptyState}>
-                  {t('empty.action')}
-                </Button>
-              </div>}
-              {showRecommendations && <ScheduleRecommendations t={t} onUse={onUseRecommendation} />}
-              <ul className={css.listRows} aria-label={t('list.label')} aria-busy={status === 'loading'}>
-                {rows.map(record => (
-                  <TaskRow key={record.id} record={record} selectedId={selectedId} detailId={detailId}
-                    frequencyZone={frequencyZone} now={now} t={t} onSelect={selectRow} />
-                ))}
-              </ul>
+              {props.renderSlot ? props.renderSlot('schedule.manager.catalog', {
+                search, statusFilter, count: rows.length, renderList,
+              }, { children: renderList(null, true) }) : renderList(null, true)}
             </div>
           </div>
         </div>
       </div>
-      {manualOpen ? <TaskDetail {...detail.props} onCreateTask={onCreateTask} onClose={closeDetails} onDeleted={closeDetails}
+      {manualOpen ? <TaskDetail {...detail.props} {...(props.renderSlot && { renderSlot: props.renderSlot })}
+        onCreateTask={onCreateTask} onClose={closeDetails} onDeleted={closeDetails}
         onCreated={showCreatedTask} /> : selected !== undefined && <TaskDetail
         {...detail.props}
         task={selected}
