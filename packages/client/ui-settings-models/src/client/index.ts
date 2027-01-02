@@ -96,7 +96,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   // Bound once here, where the Remote namespaces are declared in this plugin's
   // own `inject`; the cards receive callbacks and never a context.
   const operations = createModelsOperations(ctx)
-  const controller = new ModelsSettingsStore(ctx, schema, ctx.configForms.describe())
+  const controller = new ModelsSettingsStore(ctx, schema, ctx.configForms.describe(), () => config.excludedCatalogProviders.get() ?? [])
   // Registration-time text (the nav label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.
   const t = ctx.locale.bind(NS) as ModelsSectionInjected['t']
@@ -161,6 +161,8 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     inject: injected,
     children: {
       'settings.models.provider-card': { kind: 'keyed', scope: 'root' },
+      'settings.models.add': { kind: 'single', scope: 'root' },
+      'settings.models.leading': { kind: 'list', scope: 'root' },
       'settings.models.footer': { kind: 'list', scope: 'root' },
     },
   }, ModelsSection))

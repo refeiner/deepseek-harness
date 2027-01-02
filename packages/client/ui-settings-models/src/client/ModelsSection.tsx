@@ -10,7 +10,7 @@ import type { ReactNode } from 'react'
 import { Button, IconPlusOutlineRegular, Modal, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
-// Type-only: pulls this package's SlotMap merge (the two Models child slots).
+// Type-only: pulls this package's SlotMap merge (the Models child slots).
 import type {} from './slot-contract.ts'
 import { AuxiliaryModels, auxiliaryActions } from './AuxiliaryModels.tsx'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
@@ -46,7 +46,7 @@ export interface ModelsSectionInjected {
 type AddMode = 'catalog' | 'custom'
 
 /** The child slots this section declares and dispatches (see ./slot-contract.ts). */
-type ModelsChildSlots = 'settings.models.provider-card' | 'settings.models.footer'
+type ModelsChildSlots = 'settings.models.add' | 'settings.models.leading' | 'settings.models.provider-card' | 'settings.models.footer'
 
 /** The child-slot dispatch function the renderer binds for the section. */
 type ModelsRenderSlot = PropsRenderSlots<ModelsChildSlots>['renderSlot']
@@ -289,6 +289,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   if (state.status === 'ready' && !hasReadySnapshot) setHasReadySnapshot(true)
   if (state.status === 'error' && hasReadySnapshot) setHasReadySnapshot(false)
   const [editing, setEditing] = useState<EditorTarget | undefined>(undefined)
+  const [alternate, setAlternate] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [addMode, setAddMode] = useState<AddMode>('catalog')
   /** The modes shown since the add card opened; each keeps its panel mounted. */
@@ -320,6 +321,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
    */
   const closeAdd = useCallback((): void => {
     setEditing(undefined)
+    setAlternate(false)
     setAddOpen(false)
     setCatalogBusy(false)
     setCustomBusy(false)
@@ -469,6 +471,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
             {providerCopy(t('savedProvider'), savedIdentity)}
           </p>
         )}
+      {renderSlot('settings.models.leading', {})}
       <ul className={styles['rows']}>
         {configured.map((row) => {
           const target = targetOf(row)
@@ -631,42 +634,48 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
         {addOpen
           && (
             <div className={styles['addCard']}>
-              <div className={styles['addModes']}>
-                {bothOffered && (
-                  <SegmentedControl
-                    id={addId}
-                    label={t('addMode')}
-                    value={mode}
-                    disabled={switchLocked}
-                    options={[
-                      {
-                        value: 'catalog',
-                        label: t('addCatalog'),
-                        disabled: !catalogEnabled,
-                        ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
-                      },
-                      {
-                        value: 'custom',
-                        label: t('addCustom'),
-                        disabled: !customEnabled,
-                        ...customEnabled ? {} : { title: t('addCustomUnavailable') },
-                      },
-                    ]}
-                    onChange={changeAddMode}
-                  />
-                )}
-                {!bothOffered && (
-                  // One mode alone has no switch to name it, so the card
-                  // carries the mode as its title instead.
-                  <div className={styles['editorHeader']}>
-                    <span className={styles['editorTitle']}>{t(mode === 'catalog' ? 'addCatalog' : 'addCustom')}</span>
+              {renderSlot('settings.models.add', {
+                active: alternate, busy: switchLocked, select: setAlternate, close: closeAdd,
+                providers: configurable.map(({ entry }) => ({ name: entry.displayName, url: entry.defaultBaseURL ?? '' })),
+              })}
+              {!alternate && (
+                <>
+                  <div className={styles['addModes']}>
+                    {bothOffered && (
+                      <SegmentedControl
+                        id={addId}
+                        label={t('addMode')}
+                        value={mode}
+                        disabled={switchLocked}
+                        options={[
+                          {
+                            value: 'catalog',
+                            label: t('addCatalog'),
+                            disabled: !catalogEnabled,
+                            ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
+                          },
+                          {
+                            value: 'custom',
+                            label: t('addCustom'),
+                            disabled: !customEnabled,
+                            ...customEnabled ? {} : { title: t('addCustomUnavailable') },
+                          },
+                        ]}
+                        onChange={changeAddMode}
+                      />
+                    )}
+                    {!bothOffered && (
+                    // One mode alone has no switch to name it, so the card
+                    // carries the mode as its title instead.
+                      <div className={styles['editorHeader']}>
+                        <span className={styles['editorTitle']}>{t(mode === 'catalog' ? 'addCatalog' : 'addCustom')}</span>
+                      </div>
+                    )}
+                    <p className={styles['advancedHint']}>
+                      {t(mode === 'catalog' ? 'addCatalogHint' : 'addCustomHint')}
+                    </p>
                   </div>
-                )}
-                <p className={styles['advancedHint']}>
-                  {t(mode === 'catalog' ? 'addCatalogHint' : 'addCustomHint')}
-                </p>
-              </div>
-              {mounted('catalog') && draft !== undefined
+                  {mounted('catalog') && draft !== undefined
                 && (
                   <div
                     id={`${addId}-catalog-panel`}
@@ -713,7 +722,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                     />
                   </div>
                 )}
-              {mounted('custom') && piAi !== undefined
+                  {mounted('custom') && piAi !== undefined
                 && (
                   <div
                     id={`${addId}-custom-panel`}
@@ -734,6 +743,8 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                     />
                   </div>
                 )}
+                </>
+              )}
             </div>
           )}
         {!addOpen && (catalogOffered || customOffered) && (

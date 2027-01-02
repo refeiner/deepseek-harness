@@ -948,3 +948,33 @@ describe('ui-schedule node half', () => {
     expect(applyNode).not.toThrow()
   })
 })
+
+it('mounts and releases the standalone manager without Host services', async () => {
+  vi.stubGlobal('__DSH_STANDALONE__', true)
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SlotRegistry).await()
+    vi.resetModules()
+    const locale = await import('@deepseek-ai/dsh-client-locale/client')
+    await ctx.plugin({ inject: locale.inject, apply: locale.apply }).await()
+    ctx.slots.register({ name: 'root', children: {
+      main: { kind: 'keyed', scope: 'root' },
+      'sidebar.panellist': { kind: 'list', scope: 'root' },
+    } } as never, Empty)
+    const browser = await import('../src/client/index.ts')
+    expect(browser.inject).toEqual(['slots', 'locale'])
+    for (let pass = 0; pass < 2; pass++) {
+      const plugin = ctx.plugin({ inject: browser.inject, apply: browser.apply })
+      await plugin.await()
+      expect(ctx.slots.entries('main')).toHaveLength(1)
+      expect(ctx.slots.entries('sidebar.panellist')).toHaveLength(1)
+      await plugin.dispose()
+      expect(ctx.slots.entries('main')).toHaveLength(0)
+      expect(ctx.slots.entries('sidebar.panellist')).toHaveLength(0)
+    }
+  } finally {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+    await ctx.fiber.dispose()
+  }
+})

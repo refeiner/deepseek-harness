@@ -8,6 +8,7 @@ export type Config = ModelsConfig
 
 /** Credential-onboarding choice synced to the browser. */
 export const Config = z.object({
+  excludedCatalogProviders: z.array(z.string()).default([]).volatile(),
   credentialOnboarding: z.boolean().default(true).volatile(),
 })
 

@@ -1078,6 +1078,18 @@ describe('ModelSelect search', () => {
     expect(screen.getAllByRole('menuitemradio')).toHaveLength(5)
   })
 
+  it('offers setup only when the loaded model directory is empty', () => {
+    const directory = createSnapshotStore(state({ groups: [] }))
+    const renderSlot: ComponentProps<typeof ModelSelect>['renderSlot'] = (name, owner, options) =>
+      name === 'conversation.input.model.empty' ? <button>Setup</button> : renderLabel(name, owner, options)
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderSlot} locked={false} available directory={directory} load={vi.fn()}
+      resolveText={resolveText} select={vi.fn()} t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: /请选择模型/ }))
+    expect(screen.getByText('Setup')).toBeTruthy()
+    act(() => { directory.set(state()) })
+    expect(screen.queryByText('Setup')).toBeNull()
+  })
+
   it('hides empty provider headings and announces an empty catalog', () => {
     const directory = createSnapshotStore(state({ groups: [
       ...state().groups, { id: 'empty', name: 'Empty Provider', models: [] },

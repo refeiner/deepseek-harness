@@ -33,7 +33,7 @@ import { SessionScheduleHover } from './SessionScheduleHover.tsx'
 import { SessionScheduleMark } from './SessionScheduleMark.tsx'
 import { TaskTabBindings } from './task-tab-bindings.ts'
 import { createEditorStore } from './editor-store.ts'
-import { TaskManagerPage, type TaskManagerInjected } from './TaskManagerPage.tsx'
+import { TaskManagerPage, StandaloneTaskManagerPage, type TaskManagerInjected, type AdditionalCatalog } from './TaskManagerPage.tsx'
 import type { TaskDetailInjected } from './TaskDetail.tsx'
 import { TaskManagerIcon } from './TaskManagerIcon.tsx'
 import { sessionLinkState } from './session-link.ts'
@@ -50,10 +50,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       kind: 'hoc'
       scope: 'root'
       owner: {
-        search: string
-        statusFilter: 'all' | 'active' | 'paused' | 'ended'
-        count: number
-        renderList: (extra: React.ReactNode, includeNative: boolean) => React.ReactNode
+        renderPage: (catalog: AdditionalCatalog) => React.ReactNode
       }
     }
     /** Additional destinations for a new draft. The native session target stays private. */
@@ -62,6 +59,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       scope: 'root'
       owner: {
         ready: boolean
+        external: boolean
+        actionTarget: HTMLElement | null
+        onExternal?: (value: boolean) => void
+        requiresLocal: boolean
         getDraft: () => { title: string; prompt: string; timing: ReturnType<typeof import('./editor-timing.ts').timingFromDraft> }
         onDone: () => void
       }
@@ -76,7 +77,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Required services for catalogs, ambient Session marks, the right Sidebar, Remote queries, linked-Session navigation, and access. */
-export const inject = [
+const standalone = (globalThis as { __DSH_STANDALONE__?: boolean }).__DSH_STANDALONE__ === true
+export const inject = standalone ? ['slots', 'locale'] : [
   'slots', 'locale', 'remote', 'remote:schedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
   'workspaces', 'sidebarRightTabs', 'sidebarRight', 'remoteAccess',
 ]
@@ -117,6 +119,32 @@ export function apply(ctx: ClientContext): void {
   }
   ctx.effect(() => ctx.locale.register(MANAGER_NS, managerDictionaries), 'ui-schedule: manager dictionaries')
   const t = ctx.locale.bind(MANAGER_NS)
+  function* registerManager(injectManager?: () => TaskManagerInjected) {
+    const options = {
+      name: 'main',
+      key: PANEL_ID,
+      children: {
+        'schedule.manager.catalog': { kind: 'hoc', scope: 'root' },
+        'schedule.manager.destination': { kind: 'hoc', scope: 'root' },
+      },
+      locale: MANAGER_NS,
+      store: createEditorStore(),
+    } as const
+    yield ctx.slots.inject('main', () => injectManager
+      ? ctx.slots.register({ ...options, inject: injectManager }, TaskManagerPage)
+      : ctx.slots.register(options, StandaloneTaskManagerPage))
+    yield ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+      name: 'sidebar.panellist',
+      id: PANEL_ID,
+      order: 10,
+      locale: MANAGER_NS,
+      label: () => t('panel'),
+    }, TaskManagerIcon))
+  }
+  if (standalone) {
+    for (const dispose of registerManager()) ctx.effect(() => dispose, 'ui-schedule: management page')
+    return
+  }
   ctx.effect(() => ctx.sidebarRightTabs.register(scheduleTaskDefinition(t)), 'ui-schedule: task tab type')
   // The created task is a Turn-level element, not a Tool-group row: the Turn
   // Definition publishes the settled result and the tail list entry below
@@ -220,40 +248,23 @@ export function apply(ctx: ClientContext): void {
     const startWithPrompt = (prompt: string): void => {
       ctx.uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append' })
     }
-    yield ctx.slots.inject('main', () => ctx.slots.register({
-      name: 'main',
-      key: PANEL_ID,
-      children: {
-        'schedule.manager.catalog': { kind: 'hoc', scope: 'root' },
-        'schedule.manager.destination': { kind: 'hoc', scope: 'root' },
+    yield* registerManager((): TaskManagerInjected => ({
+      ...detail,
+      onNewTask: () => { startWithPrompt(t('host.createPrompt')) },
+      onUseRecommendation: startWithPrompt,
+      onClearEnded: async () => {
+        const outcome = await clearEnded()
+        deleteToast.reportClear(outcome)
       },
-      locale: MANAGER_NS,
-      store: createEditorStore(),
-      inject: (): TaskManagerInjected => ({
-        ...detail,
-        onNewTask: () => { startWithPrompt(t('host.createPrompt')) },
-        onUseRecommendation: startWithPrompt,
-        onClearEnded: async () => {
-          const outcome = await clearEnded()
-          deleteToast.reportClear(outcome)
-        },
-        onCreateTask: async (request) => {
-          const result = await settle(() => ctx.remote.schedule.create(request))
-          if (result === undefined) return { failed: 'host.createError' }
-          if (!result.ok) return { failed: inputCorrection(result.error) ?? 'host.createError' }
-          manager.retainCreated(result.value)
-          await refresh()
-          return { created: result.value }
-        },
-      }),
-    }, TaskManagerPage))
-    yield ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-      name: 'sidebar.panellist',
-      id: PANEL_ID,
-      order: 10,
-      locale: MANAGER_NS,
-      label: () => t('panel'),
-    }, TaskManagerIcon))
+      onCreateTask: async (request) => {
+        const result = await settle(() => ctx.remote.schedule.create(request))
+        if (result === undefined) return { failed: 'host.createError' }
+        if (!result.ok) return { failed: inputCorrection(result.error) ?? 'host.createError' }
+        manager.retainCreated(result.value)
+        await refresh()
+        return { created: result.value }
+      },
+    }))
     yield ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
       name: 'conversation.chat.turnTail',
       id: 'schedule-created',

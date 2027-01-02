@@ -20,6 +20,20 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'settings.models.provider-card': { kind: 'keyed'; scope: 'root'; owner: ProviderCardExtrasOwnerProps }
     /** Optional account login choice before the credential editor. */
     'settings.models.sign-in': { kind: 'single'; scope: 'root'; owner: { complete: () => void; useApiKey: () => void } }
+    /** An alternative editor can take over the add card without access to draft credentials. */
+    'settings.models.add': {
+      kind: 'single'
+      scope: 'root'
+      owner: {
+        active: boolean
+        busy: boolean
+        select: (active: boolean) => void
+        close: () => void
+        providers: { name: string; url: string }[]
+      }
+    }
+    /** Independently managed providers above the native provider list. */
+    'settings.models.leading': { kind: 'list'; scope: 'root'; owner: ModelsFooterOwnerProps }
     /**
      * Ordered extension area after the provider rows and the add controls.
      * Without a registrant the area renders nothing.

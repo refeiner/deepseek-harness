@@ -1226,6 +1226,7 @@ describe('ModelsSection', () => {
     expect(cards).toContainEqual(['deepseek-official', true, false, 'llm-deepseek'])
     // A pi-ai provider row is a namespace of its own, and its card goes to the same registrant as a dict route's.
     expect(cards).toContainEqual(['team-gateway', true, false, 'llm-pi-ai'])
+    expect(renderSlot.mock.calls[0]).toEqual(['settings.models.leading', {}])
     // The footer seat renders once below the rows and the add controls.
     expect(renderSlot.mock.calls.filter(call => call[0] === 'settings.models.footer')).toEqual([
       ['settings.models.footer', {}],

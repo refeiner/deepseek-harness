@@ -159,7 +159,7 @@ export function draftTarget(draft: TaskEditorDraft, original?: ScheduleCatalogEn
 export function TaskEditorFields({ draft, onChange, projects, disabled, held, original, t }: {
   readonly draft: TaskEditorDraft
   readonly onChange: (draft: TaskEditorDraft) => void
-  readonly projects: ProjectChoices
+  readonly projects?: ProjectChoices | undefined
   readonly disabled: boolean
   readonly held: boolean
   readonly original?: ScheduleCatalogEntry | undefined
@@ -188,18 +188,18 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
   ]
   const frequencyValue = weekdays ? 'weekdays' : draft.frequency
   // The directory line tells which folder a Workspace title such as Default workspace stands for.
-  const workspaceItems = projects.items.map(choice => ({
+  const workspaceItems = projects?.items.map(choice => ({
     id: choice.value, label: <span className={css.workspaceMenuItem}><span>{choice.label}</span>
       <PathLabel path={choice.path} className={css.workspaceMenuPath} /></span>,
-  }))
+  })) ?? []
   const changeTitle = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
     change({ title: event.target.value })
   }, [change])
   const changeTarget = useCallback((value: string): void => {
     change({ target: value as TaskEditorDraft['target'],
       sessionId: value === 'session' ? currentSessionId : draft.sessionId,
-      workspaceId: value === 'session' ? '' : draft.target === 'session' ? projects.defaultWorkspaceId : draft.workspaceId })
-  }, [change, currentSessionId, draft, projects.defaultWorkspaceId])
+      workspaceId: value === 'session' ? '' : draft.target === 'session' ? projects?.defaultWorkspaceId ?? '' : draft.workspaceId })
+  }, [change, currentSessionId, draft, projects?.defaultWorkspaceId])
   const changeWorkspace = useCallback((workspaceId: string): void => { change({ workspaceId }) }, [change])
   const changeFrequency = useCallback((value: string): void => {
     const frequency = value === 'weekdays' ? 'weekly' : value as FrequencyPreset
@@ -233,7 +233,7 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
       onChange={changeTitle} /></label>
     <label className={css.editorField}>{t('detail.instruction')}<textarea className={css.instruction} aria-required placeholder={t('detail.instructionPlaceholder')}
       value={draft.prompt} onChange={(event) => { change({ prompt: event.target.value }) }} /></label>
-    <section className={css.editorField} aria-label={t('host.location')}><h3>{t('host.location')}</h3><div className={css.ruleRows}>
+    {projects && <section className={css.editorField} aria-label={t('host.location')}><h3>{t('host.location')}</h3><div className={css.ruleRows}>
       <RuleSelectRow label={t('host.target')} value={draft.target} current={targetLabel(draft.target)} disabled={disabled}
         listClassName={css.targetMenu} items={[
           ...(currentSessionId === '' ? [] : [{ id: 'session', label: targetLabel('session') }]),
@@ -247,7 +247,7 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
         current={projectLabel(projects, draft.workspaceId, t)}
         listClassName={css.workspaceMenu} items={workspaceItems.length === 0 ? [{ id: '', label: t('host.ungrouped'), disabled: true }]
           : workspaceItems} onChange={changeWorkspace} />}
-    </div></section>
+    </div></section>}
     <section className={css.editorField} aria-label={t('rule.title')}><h3>{t('rule.title')}</h3><div className={css.ruleRows}>
       <RuleSelectRow label={t('rule.repeat')} value={frequencyValue} disabled={disabled} items={frequencyItems}
         current={(frequencyItems.find(item => item.id === frequencyValue) as { label: string }).label} onChange={changeFrequency} />

@@ -186,6 +186,21 @@ export function useTaskDetail(
   }
 }
 
+function useDetailScroll(tab: TaskDetailTab) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current as HTMLDivElement
+    const measure = (): void => {
+      scroll.style.setProperty('--detail-scrollbar-space', `${scroll.offsetWidth - scroll.clientWidth}px`)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(scroll)
+    return () => { observer.disconnect() }
+  }, [tab])
+  return scrollRef
+}
+
 /**
  * Render one new or existing task's editable rule or saved deliveries.
  * @param props - Task, catalog state, detail view, confirmation, locale, and actions.
@@ -202,6 +217,8 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
   const workspaces = useWorkspaces(snapshot => snapshot)
   const key = task === undefined ? 'new' : `task:${task.id}`
   const stored = props.useStore(state => state.drafts[key])
+  const [external, setExternal] = useState(false)
+  const [actionTarget, setActionTarget] = useState<HTMLElement | null>(null)
   const [seed] = useState(newTaskDraft)
   const initial = stored?.initial ?? seed
   const changes = useMemo(() => stored?.base === undefined ? undefined : taskDraftPatch(stored.draft, stored.base),
@@ -230,18 +247,8 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false)
   const moreRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLElement>(null)
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useDetailScroll(tab)
   const mounted = useRef(true)
-  useLayoutEffect(() => {
-    const scroll = scrollRef.current as HTMLDivElement
-    const measure = (): void => {
-      scroll.style.setProperty('--detail-scrollbar-space', `${scroll.offsetWidth - scroll.clientWidth}px`)
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(scroll)
-    return () => { observer.disconnect() }
-  }, [tab])
   useEffect(() => {
     mounted.current = true
     panelRef.current?.focus({ preventScroll: true })
@@ -437,8 +444,14 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
             authoritative={props.authoritative} status={status} busy={busy} onReapply={reapply} t={t} />}
           <TaskEditorFields draft={draft} onChange={setDraft}
             disabled={pending || executionActive || deletingTask} held={actionHold}
-            projects={projects} original={base} t={t} />
-          {draft.target === 'new'
+            projects={external ? undefined : projects} original={base} t={t} />
+          {task === undefined && props.renderSlot?.('schedule.manager.destination', {
+            external, actionTarget, onExternal: setExternal, ready: !busy && dirty && valid,
+            requiresLocal: draft.target !== 'new_once' || draft.workspaceId !== projects.defaultWorkspaceId,
+            getDraft: () => ({ title: draft.title.trim(), prompt: draft.prompt.trim(), timing: timingFromDraft(draft, true) }),
+            onDone: cancelEdits,
+          }, { children: null })}
+          {!external && draft.target === 'new'
             && <NewSessionLimit load={hostActions.loadNewSessionInterval} t={t} />}
           {failure === null && issue !== undefined && issue !== 'incomplete'
             && <p className={css.saveFailure} role="status">{t(issue)}</p>}
@@ -455,15 +468,11 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
           : <LinkedSessionButton linkedId={linkedId} linkedText={linkedText} linkedState={linkedState}
             onOpen={openLinkedSession} t={t} />}
       </footer>}
-      {(tab === 'rule' || dirty) && <footer className={css.saveFooter}>
-        <span className={css.saveNotice}>{dirty ? t('rule.unsaved') : ''}</span>
+      {(tab === 'rule' || dirty) && <footer ref={external ? setActionTarget : undefined} className={css.saveFooter}>
+        {!external && <span className={css.saveNotice}>{dirty ? t('rule.unsaved') : ''}</span>}
         <Button disabled={nativeHold || task !== undefined && !dirty && failure === null} aria-disabled={actionHold || undefined}
-          onClick={cancelEdits}>{t(task === undefined ? 'host.cancelCreate' : 'rule.cancel')}</Button>
-        {task === undefined && props.renderSlot ? props.renderSlot('schedule.manager.destination', {
-          ready: !busy && dirty && valid,
-          getDraft: () => ({ title: draft.title.trim(), prompt: draft.prompt.trim(), timing: timingFromDraft(draft, true) }),
-          onDone: cancelEdits,
-        }, { children: submitButton }) : submitButton}
+          onClick={external ? requestClose : cancelEdits}>{t(task === undefined ? 'host.cancelCreate' : 'rule.cancel')}</Button>
+        {!external && submitButton}
       </footer>}
     </aside>
     {task !== undefined && <Modal open={confirmId === task.id}
@@ -510,4 +519,49 @@ function LinkedSessionButton({ linkedId, linkedText, linkedState, onOpen, t }: {
     onClick={onOpen}>
     {linkedText}<IconChevronRightOutlineRegular />
   </Button>
+}
+
+
+/** A contributed task or manual draft uses the manager's existing detail and editor UI. */
+export function AdditionalDetail(props: TaskEditorStoreProps & PropsLocale<'schedule.manager'>
+  & Partial<PropsRenderSlots<'schedule.manager.destination'>> & {
+    readonly id: string
+    readonly onClose: () => void
+    readonly content: ReactNode
+  }) {
+  const { t, id, content, onClose } = props
+  const panel = useRef<HTMLElement>(null)
+  const scrollRef = useDetailScroll('rule')
+  const [actionTarget, setActionTarget] = useState<HTMLElement | null>(null)
+  useEffect(() => { panel.current?.focus({ preventScroll: true }) }, [])
+  const [seed] = useState(newTaskDraft)
+  const draft = props.useStore(state => state.drafts.new?.draft) ?? seed
+  const changeDraft = useCallback((value: TaskEditorDraft): void => {
+    props.actions.setDraft('new', { base: undefined, draft: value })
+  }, [props.actions])
+  const create = content === undefined
+  const title = t(create ? 'host.createTitle' : 'detail.label')
+  const issue = create ? taskDraftIssue(draft) : undefined
+  return <aside ref={panel} tabIndex={-1} className={css.detail} id={id} aria-label={title}>
+    <div className={clsx(css.detailTabsBar, css.createBar)}>
+      <h2 className={css.readonlyName}>{title}</h2>
+      <div className={css.detailActions}><Button size="sm" className={css.detailIconButton} aria-label={t(create ? 'host.closeCreate' : 'detail.close')}
+        onClick={onClose}><IconCloseOutlineRegular /></Button></div>
+    </div>
+    <div ref={scrollRef} className={css.detailScroll} tabIndex={0}>
+      {create ? <>
+        <TaskEditorFields draft={draft} disabled={false} held={false} t={t}
+          onChange={changeDraft} />
+        {issue && issue !== 'incomplete' && <p className={css.saveFailure} role="status">{t(issue)}</p>}
+        {props.renderSlot?.('schedule.manager.destination', {
+          external: true, actionTarget, requiresLocal: false, ready: issue === undefined,
+          getDraft: () => ({ title: draft.title.trim(), prompt: draft.prompt.trim(), timing: timingFromDraft(draft, true) }),
+          onDone: () => { props.actions.clearDraft('new'); onClose() },
+        }, { children: null })}
+      </> : content}
+    </div>
+    {create && <footer ref={setActionTarget} className={css.saveFooter}>
+      <Button onClick={onClose}>{t('host.cancelCreate')}</Button>
+    </footer>}
+  </aside>
 }

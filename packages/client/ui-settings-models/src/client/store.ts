@@ -247,12 +247,14 @@ export class ModelsSettingsStore {
    * @param ctx - the page plugin's context, whose `remote:llm` and
    * `remote:credentials` namespaces carry the directory and credential reads.
    * @param schema - settings-owned schema and immutable path operations.
+   * @param excluded - catalog rows omitted until configured.
    * @param describeFace - the shared mirror's describe face (namespace views and writability).
    */
   constructor(
     private readonly ctx: ClientContext,
     readonly schema: SettingsSchemaOperations,
     private readonly describeFace: SettingsDescribeFace,
+    private readonly excluded: () => readonly string[] = () => [],
   ) {}
 
   /**
@@ -377,6 +379,7 @@ export class ModelsSettingsStore {
     const providers = joinProviderDirectory(registered.value, declared.value)
     const views: readonly SettingsNamespaceView[] = mirrored.view.namespaces
     const namespaces = new Map(views.map(view => [view.ns, view]))
+    const excluded = new Set(this.excluded())
     const rows: ProviderRow[] = providers.map((entry) => {
       const namespace = namespaces.get(entry.settingsNs)
       const configured = namespace !== undefined
@@ -393,7 +396,7 @@ export class ModelsSettingsStore {
         apiKeyEnv: entry.provider === 'deepseek-account' ? undefined : apiKeyEnvOf(namespace, entry.settingsPath, this.schema),
         credential: undefined,
       }
-    })
+    }).filter(row => row.configured || !excluded.has(row.entry.provider))
     const refs = [...new Set(rows.filter(row => row.entry.provider !== 'deepseek-account').flatMap(row =>
       row.apiKeyEnv === undefined ? [deriveKeyRef(row.entry.provider), ...row.entry.nativeAuth?.env ?? []] : [row.apiKeyEnv]))]
     const credentials: Record<string, CredentialInfo> = {}

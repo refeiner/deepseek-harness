@@ -1,5 +1,5 @@
 /** Cross-session retained reminders with local search and selection. */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, MouseEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -17,7 +17,7 @@ import { taskNextRunAt, taskSessionId } from './task-record.ts'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { CatalogSnapshot } from './catalog-source.ts'
 import { CatalogFeedback } from './CatalogFeedback.tsx'
-import { TaskDetail, useTaskDetail, type TaskDetailInjected } from './TaskDetail.tsx'
+import { AdditionalDetail, TaskDetail, useTaskDetail, type TaskDetailInjected } from './TaskDetail.tsx'
 import { useRelativeClock } from './relative-clock.ts'
 import { formatScheduleFrequency, nextRunParts, taskName, zoneLabel } from './schedule-format.ts'
 import type { FrequencyZone } from './schedule-format.ts'
@@ -55,50 +55,72 @@ export interface TaskManagerInjected extends TaskDetailInjected {
 }
 
 /** Root-scoped task catalog props derived from the framework and injected actions. */
-export type TaskManagerPageProps = PropsRuntime<'main'>
+type CommonProps = PropsRuntime<'main'>
   & Partial<PropsRenderSlots<'schedule.manager.catalog' | 'schedule.manager.destination'>>
-  & InjectFace<TaskManagerInjected>
   & TaskEditorStoreProps
   & PropsLocale<'schedule.manager'>
+
+export type TaskManagerPageProps = CommonProps & InjectFace<TaskManagerInjected>
+
+/** Display-only rows. No remote schedule or native target is synthesized. */
+interface Row {
+  readonly id: string
+  readonly title: string
+  readonly status: ScheduleCatalogEntry['status']
+  readonly summary: string
+  readonly next: string | null
+  readonly native?: ScheduleId
+  readonly prompt?: string
+  readonly session?: string | undefined
+}
+
+/** Optional catalog contribution, including the source picker and its own detail actions. */
+export interface AdditionalCatalog {
+  readonly rows: readonly Omit<Row, 'native' | 'session' | 'prompt'>[]
+  readonly toolbar: ReactNode
+  readonly includeNative: boolean
+  readonly status: 'loading' | 'ready' | 'error'
+  readonly onRetry: () => Promise<void>
+  readonly renderDetail: (id: string, close: () => void) => ReactNode
+}
 
 type StatusFilter = 'all' | ScheduleCatalogEntry['status']
 
 /** One catalog row: its name, live schedule, and next run; selecting it reports the control that holds focus. */
-function TaskRow({ record, selectedId, detailId, frequencyZone, now, t, onSelect }: {
-  readonly record: ScheduleCatalogEntry
-  readonly selectedId: ScheduleId | null
+function TaskRow({ record, selectedId, detailId, now, t, onSelect }: {
+  readonly record: Row
+  readonly selectedId: string | null
   readonly detailId: string
-  readonly frequencyZone: FrequencyZone
   readonly now: number
   readonly t: PropsLocale<'schedule.manager'>['t']
-  readonly onSelect: (id: ScheduleId, trigger: HTMLButtonElement) => void
+  readonly onSelect: (record: Row, trigger: HTMLButtonElement) => void
 }) {
   // One pair per row: the same absolute stamp and distance reach
   // both halves, from one formatting call.
-  const nextRunAt = taskNextRunAt(record)
-  const nextRun = nextRunParts(nextRunAt, t('time.locale'), now, t)
+  const nextRunAt = record.next
+  const nextRun = nextRunAt && nextRunParts(nextRunAt, t('time.locale'), now, t)
   const select = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
-    onSelect(record.id, event.currentTarget)
-  }, [onSelect, record.id])
+    onSelect(record, event.currentTarget)
+  }, [onSelect, record])
   return (
     <li>
       <Button
         className={clsx(css.row, selectedId === record.id && css.selectedRow,
           record.status !== 'active' && css.endedRow)}
-        aria-label={taskName(record)}
-        aria-describedby={`${detailId}-metadata-${record.id}`}
+        aria-label={record.title}
+        aria-describedby={`${detailId}-metadata-${record.native ? 'native' : 'external'}-${record.id}`}
         aria-expanded={selectedId === record.id}
         aria-controls={selectedId === record.id ? detailId : undefined}
         onClick={select}
       >
         <IconClockOutlineRegular className={css.rowGlyph} />
         <span className={css.rowContent}>
-          <span className={css.rowTitle}>{taskName(record)}</span>
-          <span className={css.rowSummary} id={`${detailId}-metadata-${record.id}`}>
-            {record.status !== 'active'
+          <span className={css.rowTitle}>{record.title}</span>
+          <span className={css.rowSummary} id={`${detailId}-metadata-${record.native ? 'native' : 'external'}-${record.id}`}>
+            {record.native && record.status !== 'active'
               && <span className={css.metadata}>{t(`status.${record.status}`)}</span>}
-            <span className={css.metadata}>{formatScheduleFrequency(record, t, frequencyZone)}</span>
-            {record.status === 'active' && <span className={css.metadata}>
+            <span className={css.metadata}>{record.summary}</span>
+            {record.status === 'active' && nextRunAt && nextRun && <span className={css.metadata}>
               {t('list.nextPrefix')}<time dateTime={nextRunAt}>
                 {nextRun.absolute}
               </time>
@@ -117,14 +139,46 @@ function TaskRow({ record, selectedId, detailId, frequencyZone, now, t, onSelect
  * @returns the searchable task list beside the selected task's detail.
  */
 export function TaskManagerPage(props: TaskManagerPageProps) {
-  const { useCatalog, onNewTask, onUseRecommendation, onClearEnded, onRetry, onCreateTask, t } = props
+  const catalog = props.useCatalog(snapshot => snapshot)
+  const [selectedId, setSelectedId] = useState<ScheduleId | null>(null)
+  const detail = useTaskDetail(props, catalog, selectedId ?? undefined)
+  return withCatalog(props, extra => <Manager {...props} extra={extra}
+    host={{ ...props, catalog, selectedId, setSelectedId, detail }} />)
+}
+
+/** Mount the same list and editor without reading Host services. */
+export function StandaloneTaskManagerPage(props: CommonProps) {
+  return withCatalog(props, extra => extra && <Manager {...props} extra={extra} />)
+}
+
+function withCatalog(props: CommonProps, renderPage: (extra?: AdditionalCatalog) => ReactNode) {
+  return props.renderSlot ? props.renderSlot('schedule.manager.catalog', { renderPage }, { children: renderPage() }) : renderPage()
+}
+
+function Manager(props: CommonProps & {
+  readonly extra: AdditionalCatalog | undefined
+  readonly host?: TaskManagerPageProps & {
+    readonly catalog: CatalogSnapshot<ScheduleCatalogEntry>
+    readonly selectedId: ScheduleId | null
+    readonly setSelectedId: (id: ScheduleId | null) => void
+    readonly detail: ReturnType<typeof useTaskDetail>
+  }
+}) {
+  const { t, host, extra } = props
+  const { onNewTask, onUseRecommendation, onClearEnded, onCreateTask, detail, setSelectedId } = host ?? {}
+  const selectedId = host?.selectedId ?? null
+  const [externalId, setExternalId] = useState<string | null>(null)
+  const includeNative = !!host && (extra?.includeNative ?? true)
+  useEffect(() => {
+    if (!includeNative) setSelectedId?.(null)
+    if (externalId && extra?.status === 'ready' && !extra.rows.some(row => row.id === externalId)) setExternalId(null)
+  }, [includeNative, setSelectedId, externalId, extra?.status, extra?.rows])
+  const status = host?.catalog.status
+  const records = host?.catalog.records
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [manualOpen, setManualOpen] = useState(false)
-  const catalog = useCatalog(snapshot => snapshot)
-  const { records, status } = catalog
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active')
-  const [selectedId, setSelectedId] = useState<ScheduleId | null>(null)
   const [clearConfirm, setClearConfirm] = useState(false)
   const [clearMenu, setClearMenu] = useState(false)
   const [clearing, setClearing] = useState(false)
@@ -132,9 +186,12 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
   // rather than a value sampled at mount: a catalog refresh can move the target
   // this text describes.
   const now = useRelativeClock()
-  const detail = useTaskDetail(props, catalog, selectedId ?? undefined)
-  const { record: catalogRecord, task: selected,
-    props: { id: detailId, confirmId, onConfirm: setConfirmId, onTabChange: setTab } } = detail
+  const id = useId()
+  const detailId = detail?.props.id ?? id
+  const confirmId = detail?.props.confirmId ?? null
+  const setConfirmId = detail?.props.onConfirm
+  const setTab = detail?.props.onTabChange
+  const selected = detail?.task
   const rowRef = useRef<HTMLButtonElement | null>(null)
   const createTriggerRef = useRef<HTMLButtonElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -145,57 +202,57 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
   // Set when the removal settles: a readback superseded by `schedule/changed`
   // can publish its rows after the dialog closed, removing the trigger then.
   const clearSettled = useRef(false)
-  const confirming = records.find(record => record.id === confirmId)
-  // The bulk action's target and count come from the complete catalog, not from
-  // the filtered rows: it removes every ended task, whatever the view shows.
-  const endedCount = useMemo(
-    () => records.filter(record => record.status === 'ended').length,
-    [records],
-  )
-  const rowIndex = useMemo(() => new TextSearchIndex(
-    records.filter(record => statusFilter === 'all' || record.status === statusFilter)
-      .toSorted((left, right) => Date.parse(taskNextRunAt(left)) - Date.parse(taskNextRunAt(right))),
-    record => ({ fuzzy: [taskName(record)], substring: [taskSessionId(record), record.prompt] }),
-  ), [records, statusFilter])
+  const confirming = records?.find(record => record.id === confirmId)
+  const endedCount = includeNative ? records?.filter(record => record.status === 'ended').length ?? 0 : 0
+  const rowIndex = useMemo(() => {
+    const frequencyZone: FrequencyZone = { system: Intl.DateTimeFormat().resolvedOptions().timeZone, label: zone => zoneLabel(zone, t) }
+    const items: Row[] = [...(extra?.rows ?? [])]
+    if (includeNative) for (const record of records ?? []) {
+      items.push({ id: record.id, native: record.id, status: record.status, title: taskName(record),
+        prompt: record.prompt, session: taskSessionId(record), next: taskNextRunAt(record),
+        summary: formatScheduleFrequency(record, t, frequencyZone) })
+    }
+    const time = (row: Row): number => row.next ? Date.parse(row.next) : Infinity
+    return new TextSearchIndex(items.filter(row => statusFilter === 'all' || row.status === statusFilter)
+      .sort((left, right) => time(left) - time(right)),
+    row => ({ fuzzy: [row.title], substring: [row.session, row.prompt] }))
+  }, [records, includeNative, extra?.rows, statusFilter, t])
   const rows = useMemo(() => rowIndex.search(search), [rowIndex, search])
-
-  const showRecommendations = status === 'ready' && rows.length === 0 && search.trim() === ''
+  const empty = (!includeNative || status === 'ready') && (!extra || extra.status === 'ready') && rows.length === 0
+  const showRecommendations = includeNative && empty && search.trim() === ''
     && (statusFilter === 'active' || statusFilter === 'all')
   const emptyTitle = search.trim() !== '' ? 'list.noMatches'
     : statusFilter === 'paused' ? 'list.emptyPaused'
       : statusFilter === 'ended' ? 'list.emptyInactive'
         : statusFilter === 'active' ? 'list.emptyActive' : 'list.empty'
-  // The list's frequency line omits a rule zone equal to the host's and otherwise names it.
-  const systemZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const frequencyZone: FrequencyZone = { system: systemZone, label: zone => zoneLabel(zone, t) }
-
   useEffect(() => {
     // The detail focuses its own panel; with nothing selected, focus returns
     // to the control that opened it, or to the page heading once that control is gone.
     // An open confirmation owns the focus until it closes, even when a refresh
     // drops the selected task behind it.
-    if (selectedId !== null || manualOpen || clearConfirm) return
+    if (selectedId !== null || externalId !== null || manualOpen || clearConfirm) return
     if (rowRef.current !== null) {
       const target = rowRef.current.isConnected ? rowRef.current : headingRef.current
       target?.focus()
       rowRef.current = null
     }
-  }, [selectedId, manualOpen, clearConfirm])
+  }, [selectedId, externalId, manualOpen, clearConfirm])
 
   useEffect(() => {
     if (status !== 'ready') return
-    if (selectedId !== null && selected === undefined) setSelectedId(null)
-    if (confirmId !== null && confirming === undefined) setConfirmId(null)
-  }, [status, selectedId, selected, confirmId, confirming])
+    if (selectedId !== null && selected === undefined) setSelectedId?.(null)
+    if (confirmId !== null && confirming === undefined) setConfirmId?.(null)
+  }, [status, selectedId, selected, confirmId, confirming, setConfirmId, setSelectedId])
 
   const closeDetails = useCallback((): void => {
-    setSelectedId(null)
+    setSelectedId?.(null)
+    setExternalId(null)
     setManualOpen(false)
-  }, [])
+  }, [setSelectedId])
   const createManually = useCallback((trigger: HTMLButtonElement | null): void => {
     rowRef.current = trigger
-    setSelectedId(null); setManualOpen(true); setTab('rule')
-  }, [setTab])
+    setExternalId(null); setSelectedId?.(null); setManualOpen(true); setTab?.('rule')
+  }, [setSelectedId, setTab])
 
   // The Modal restores focus to the element it captured when it opened; the
   // trigger can be removed or rebuilt while the confirmation is open, so the
@@ -224,7 +281,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
   const confirmClearEnded = useCallback((): void => {
     // The confirmation button stays focusable while the removal runs, so a
     // second press has to be ignored here instead of by `disabled`.
-    if (clearing) return
+    if (clearing || !onClearEnded) return
     setClearing(true)
     void onClearEnded().finally(() => {
       clearSettled.current = true
@@ -235,7 +292,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
 
   const closeCreateMenu = useCallback((): void => { setCreateMenuOpen(false) }, [])
   const toggleCreateMenu = useCallback((): void => { setCreateMenuOpen(value => !value) }, [])
-  const createFromChat = useCallback((): void => { setCreateMenuOpen(false); onNewTask() }, [onNewTask])
+  const createFromChat = useCallback((): void => { setCreateMenuOpen(false); onNewTask?.() }, [onNewTask])
   const createFromMenu = useCallback((): void => {
     setCreateMenuOpen(false)
     createManually(createTriggerRef.current)
@@ -255,36 +312,36 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
   const closeClearConfirm = useCallback((): void => { if (!clearing) setClearConfirm(false) }, [clearing])
   const dismissClearConfirm = useCallback((): void => { setClearConfirm(false) }, [])
   const showCreatedTask = useCallback((created: ScheduleCatalogEntry): void => {
-    setManualOpen(false); setSearch(''); setStatusFilter('all'); setSelectedId(created.id); setTab('rule')
-  }, [setTab])
-  const selectRow = useCallback((id: ScheduleId, trigger: HTMLButtonElement): void => {
+    setManualOpen(false); setSearch(''); setStatusFilter('all'); setSelectedId?.(created.id); setTab?.('rule')
+  }, [setSelectedId, setTab])
+  const selectRow = useCallback((record: Row, trigger: HTMLButtonElement): void => {
     rowRef.current = trigger
     setManualOpen(false)
-    setSelectedId(id)
-    setTab('rule')
-  }, [setTab])
-
-  const renderList = (extra: ReactNode, includeNative: boolean): ReactNode => <>
-    {!extra && includeNative && status === 'ready' && rows.length === 0 && <div className={css.empty} role="status">
+    setSelectedId?.(record.native ?? null)
+    setExternalId(record.native ? null : record.id)
+    setTab?.('rule')
+  }, [setSelectedId, setTab])
+  const renderList = <>
+    {empty && <div className={css.empty} role="status">
       <ScheduleEmptyIllustration className={css.emptyIllustration} />
       <h2>{t(emptyTitle)}</h2>
       <Button variant="outline" className={css.emptyAction} onClick={createFromEmptyState}>
         {t('empty.action')}
       </Button>
     </div>}
-    {!extra && includeNative && showRecommendations && <ScheduleRecommendations t={t} onUse={onUseRecommendation} />}
-    <ul className={css.listRows} aria-label={t('list.label')} aria-busy={includeNative && status === 'loading'}>
-      {extra}
-      {includeNative && rows.map(record => (
-        <TaskRow key={record.id} record={record} selectedId={selectedId} detailId={detailId}
-          frequencyZone={frequencyZone} now={now} t={t} onSelect={selectRow} />
+    {showRecommendations && onUseRecommendation && <ScheduleRecommendations t={t} onUse={onUseRecommendation} />}
+    <ul className={css.listRows} aria-label={t('list.label')} aria-busy={includeNative && status === 'loading' || extra?.status === 'loading'}>
+      {rows.map(record => (
+        <TaskRow key={record.native ? 'native:' + record.id : 'external:' + record.id} record={record}
+          selectedId={record.native ? selectedId : externalId} detailId={detailId}
+          now={now} t={t} onSelect={selectRow} />
       ))}
     </ul>
   </>
 
   return (
     <section
-      className={clsx(css.page, (selected !== undefined || manualOpen) && css.hasDetails)}
+      className={clsx(css.page, (selected !== undefined || externalId !== null || manualOpen) && css.hasDetails)}
       aria-label={t('title')}
       data-testid="task-manager-page"
       onKeyDown={(event) => {
@@ -294,7 +351,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
         // so the `clearConfirm` guard is what keeps this page from also closing
         // the detail while the dialog closes.
         if (event.key !== 'Escape' || event.defaultPrevented || confirmId !== null || clearConfirm
-          || selectedId === null && !manualOpen) return
+          || selectedId === null && externalId === null && !manualOpen) return
         event.preventDefault()
         event.stopPropagation()
         closeDetails()
@@ -307,9 +364,9 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
               <h1 ref={headingRef} tabIndex={-1}>{t('title')}</h1>
               <div className={css.creationActions}>
                 <span className={css.createGroup} role="group" aria-label={t('host.create')}>
-                  <Button variant="primary" size="sm" className={clsx(css.headerAction, css.createPrimary)} icon={<IconPlusOutlineRegular size={13} />}
-                    onClick={onNewTask}>{t('new.action')}</Button>
-                  <Menu open={createMenuOpen} onClose={closeCreateMenu} align="end" portal autoFocus
+                  <Button variant="primary" size="sm" className={clsx(css.headerAction, host && css.createPrimary)} icon={<IconPlusOutlineRegular size={13} />}
+                    onClick={onNewTask ?? createFromEmptyState}>{t('new.action')}</Button>
+                  {host && <Menu open={createMenuOpen} onClose={closeCreateMenu} align="end" portal autoFocus
                     listClassName={css.createMenu}
                     anchor={<Button ref={createTriggerRef} variant="primary" size="sm" className={css.createMore} aria-label={t('host.createMethod')}
                       aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={toggleCreateMenu}>
@@ -321,7 +378,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                       onSelect={createFromMenu}>
                       {t('host.manualCreate')}
                     </MenuItemButton>
-                  </Menu>
+                  </Menu>}
                 </span>
               </div>
             </div>
@@ -382,23 +439,28 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
               />}
             </div>
             <div className={clsx(css.list, showRecommendations && css.listWithRecommendations)}>
-              {selected === undefined && <CatalogFeedback status={status} populated={rows.length > 0} onRetry={onRetry} t={t} />}
-              {props.renderSlot ? props.renderSlot('schedule.manager.catalog', {
-                search, statusFilter, count: rows.length, renderList,
-              }, { children: renderList(null, true) }) : renderList(null, true)}
+              {extra?.toolbar}
+              {includeNative && selected === undefined &&
+                <CatalogFeedback status={host.catalog.status} populated={rows.length > 0} onRetry={host.onRetry} t={t} />}
+              {extra &&
+                <CatalogFeedback status={extra.status} populated={rows.length > 0 || includeNative} onRetry={extra.onRetry} t={t} />}
+              {renderList}
             </div>
           </div>
         </div>
       </div>
-      {manualOpen ? <TaskDetail {...detail.props} {...(props.renderSlot && { renderSlot: props.renderSlot })}
-        onCreateTask={onCreateTask} onClose={closeDetails} onDeleted={closeDetails}
-        onCreated={showCreatedTask} /> : selected !== undefined && <TaskDetail
-        {...detail.props}
-        task={selected}
-        authoritative={catalogRecord !== undefined}
-        onDeleted={closeDetails}
-        onClose={closeDetails}
-      />}
+      {externalId !== null || manualOpen && !host
+        ? <AdditionalDetail key={externalId ?? 'new'} {...props} id={detailId} onClose={closeDetails}
+          content={externalId === null ? undefined : extra?.renderDetail(externalId, closeDetails)} />
+        : detail && (manualOpen && onCreateTask ? <TaskDetail {...detail.props} {...(props.renderSlot && { renderSlot: props.renderSlot })}
+          onCreateTask={onCreateTask} onClose={closeDetails} onDeleted={closeDetails}
+          onCreated={showCreatedTask} /> : selected !== undefined && <TaskDetail
+          {...detail.props}
+          task={selected}
+          authoritative={detail.record !== undefined}
+          onDeleted={closeDetails}
+          onClose={closeDetails}
+        />)}
       <Modal
         className={css.confirmDialog as string}
         contentClassName={css.confirmContent as string}

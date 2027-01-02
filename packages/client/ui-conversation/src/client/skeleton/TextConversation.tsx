@@ -43,7 +43,7 @@ declare module '@deepseek-ai/cordis' {
 }
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
-    /** Register a control above the composer for a temporary text conversation. It receives no owner data. */
+    /** Render a tool inside the composer, or above it while reviewing temporary context. */
     'conversation.text.accessory': { kind: 'single'; scope: 'root'; owner: {} }
     /** Render the supplied text messages and running state. Offer regeneration only when the owner passes the action. */
     'conversation.text.messages': {
@@ -57,7 +57,7 @@ type Props = PropsRuntime<'main'> & PropsLocale<'conversation'>
   & PropsRenderSlots<'conversation.hero.brand.mark' | 'conversation.hero.headline' | 'conversation.text.messages' | 'conversation.text.accessory'>
   & InjectFace<{ hooks: { text: TextProvider['state'] }; actions: TextProvider['actions'] }>
 
-function TextComposer({ draft, running, actions, hero, t, useMobile }: Pick<Props, 'actions' | 't' | 'useMobile'> & Pick<TextState, 'draft' | 'running'> & { hero: boolean }) {
+function TextComposer({ draft, running, actions, hero, t, useMobile, renderSlot, temporary }: Pick<Props, 'actions' | 't' | 'useMobile' | 'renderSlot'> & Pick<TextState, 'draft' | 'running' | 'temporary'> & { hero: boolean }) {
   const [editor] = useState(() => createEditor({ namespace: 'text-composer', onError: (error) => { throw error } }))
   const [initial] = useState(draft)
   const mobile = useMobile()
@@ -80,7 +80,7 @@ function TextComposer({ draft, running, actions, hero, t, useMobile }: Pick<Prop
         phase={running ? 'sending' : 'plain'} placeholderText={t('input.send')} placeholderSessionId={undefined}
         ariaLabel={t('input.send')} workspaceTrigger={false} workspacePickerOpen={false} hint={null} showPlaceholder={!draft} />
       <div className={bar.row}>
-        <div className={bar.tools} />
+        <div className={bar.tools}>{!temporary && renderSlot('conversation.text.accessory', {})}</div>
         <div className={bar.trailing}>
           {renderComposerPrimary({
             label: running ? t('input.stop') : t('input.send'), stop: running,
@@ -118,7 +118,7 @@ export function TextConversation({ useText, actions, t, renderSlot, useMobile }:
           {hero && <HeroShell t={t} renderSlot={renderSlot} />}
           {temporary && renderSlot('conversation.text.accessory', {})}
           {error && <div className={bar.notice} role="alert">{error}</div>}
-          <TextComposer key={id + (running ? ':running' : ':editing')} {...{ actions, draft, running, hero, t, useMobile }} />
+          <TextComposer key={id + (running ? ':running' : ':editing')} {...{ actions, draft, running, hero, t, useMobile, renderSlot, temporary }} />
         </div>
       }>
         {!hero && <div className={css.viewArea}>
